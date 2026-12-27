@@ -3,6 +3,7 @@ import { h, section, toast, modal } from '../ui.js';
 import { api, fromB64 } from '../api.js';
 import { buildProject } from '../../core/build.js';
 import { varNames } from '../../core/defs.js';
+import { isColor } from '../../core/color.js';
 import { importCalcFiles } from '../../core/importcalc.js';
 
 export function render(app, main) {
@@ -19,7 +20,8 @@ export function render(app, main) {
   }
 
   main.append(section('Calculator files',
-    h('p', {}, 'Makes the files you send to a TI-84 Plus or TI-84 Plus Silver Edition (also TI-83 Plus).'),
+    h('p', {}, isColor(p) ? 'Makes the files you send to a TI-84 Plus C Silver Edition. They do not run on a TI-84 Plus CE or on the black and white models.'
+      : 'Makes the files you send to a TI-84 Plus or TI-84 Plus Silver Edition (also TI-83 Plus).'),
     h('div', { class: 'toolrow' },
       h('button', { class: 'primary', onclick: async () => {
         const r = await build(); if (!r) return;
@@ -46,8 +48,8 @@ export function render(app, main) {
       h('li', {}, 'In TI Connect CE choose Calculator Explorer and wait for the calculator to show up.'),
       h('li', {}, `Drag in ${names.program}.8xp, ${names.data}.8xv and every ${names.stage}?.8xv file. Send the program to RAM; the .8xv files can go to Archive (that saves RAM).`),
       h('li', {}, `On the calculator: 2nd, CATALOG (0), pick Asm( , then PRGM, pick ${names.program}, ENTER. The screen shows Asm(prgm${names.program}). Press ENTER.`),
-      h('li', {}, 'The game needs about 14 KB of free RAM (2nd, MEM, 2 shows it). Back up the calculator first: assembly programs can crash and clear RAM.')),
-    h('p', { class: 'hint' }, `The save, ${names.save}, is made by the game the first time it runs. CLEAR saves and quits.`)));
+      h('li', {}, `The game needs about ${isColor(p) ? '11 KB of free RAM once the program is on the calculator' : '14 KB of free RAM'} (2nd, MEM, 2 shows it). Back up the calculator first: assembly programs can crash and clear RAM.`)),
+    h('p', { class: 'hint' }, `The save, ${names.save}, is made by the game the first time it runs. CLEAR saves and quits.${isColor(p) ? ' The color engine has been tested in the built-in calculator, not yet on a real TI-84 Plus C.' : ''}`)));
 
   main.append(section('Save the whole project',
     h('p', {}, 'One .zip with everything: the game, any engine code you changed, and the calculator files. Open it again later with Open (or unzip it and use File → Open Project Folder).'),

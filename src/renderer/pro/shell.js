@@ -4,10 +4,9 @@
 // right, and Output / Debugger / Problems along the bottom.
 import { h, select, toast, modal } from '../ui.js';
 import { THING_INFO } from '../../core/defs.js';
+import { isColor } from '../../core/color.js';
 import { StageLayout, packStage } from '../../core/pack.js';
-import { buildProject } from '../../core/build.js';
-import { engineFeatures, genConfigInc, genNamesInc } from '../../core/config.js';
-import { genDataInc } from '../../core/pack.js';
+import { buildProject, engineFileNames, mainFile, generatedFile, GENERATED } from '../../core/build.js';
 import { addStarterStage } from '../../core/templates.js';
 import { mapTab } from '../views/stage.js';
 import * as artView from '../views/art.js';
@@ -24,7 +23,6 @@ export const WORKSPACES = [
   ['stages', '2D'], ['advanced', 'Script'], ['art', 'Art'], ['dialogue', 'Text'],
   ['play', '▶ Play'], ['game', 'Project'], ['export', 'Export'], ['help', 'Help'],
 ];
-const GENERATED = ['config.inc', 'names.inc', 'data.inc'];
 
 export function renderPro(app, root) {
   const vs = app.viewState;
@@ -114,7 +112,7 @@ function renderFiles(app, box) {
   }
   box.append(node('text/dialogue', { icon: '✉', depth: 1, on: app.view === 'dialogue', onclick: () => app.go('dialogue') }));
   box.append(node('engine/', { icon: '📁', depth: 1 }));
-  for (const f of Object.keys(all).sort((a, b) => (a === 'engine.asm' ? -1 : b === 'engine.asm' ? 1 : a.localeCompare(b)))) {
+  for (const f of engineFileNames(p, all, p.engineOverrides)) {
     const changed = p.engineOverrides?.[f] !== undefined;
     box.append(node(f, { icon: '📄', depth: 2, on: app.view === 'advanced' && vs.scriptFile === f,
       extra: changed ? h('span', { class: 'badge' }, app.engineFiles[f] ? '●' : 'new') : null,
@@ -154,8 +152,7 @@ function renderCenter(app) {
 }
 
 function generated(app, f) {
-  const p = app.project, feat = engineFeatures(p);
-  try { return f === 'config.inc' ? genConfigInc(p, feat) : f === 'names.inc' ? genNamesInc(p) : genDataInc(p, feat); }
+  try { return generatedFile(app.project, app.engine(), f); }
   catch (e) { return '; could not make ' + f + ': ' + e.message; }
 }
 
@@ -197,11 +194,11 @@ function scriptWorkspace(app, box) {
     h('button', { class: 'small', onclick: async () => {
       const inp = h('input', { value: 'my_code.asm' });
       const nm = await modal('New script', h('div', {}, inp,
-        h('p', { class: 'hint' }, 'A new .asm or .inc file for this game. Include it from engine.asm, for example: include "my_code.asm". To write your own combat, copy combat_realtime.asm or combat_turn.asm into it and change the IF near code_end in engine.asm.')),
+        h('p', { class: 'hint' }, 'A new .asm or .inc file for this game. Include it from ' + mainFile(p) + ', for example: include "my_code.asm". To write your own combat, copy combat_realtime.asm or combat_turn.asm into it and change the IF ' + (isColor(p) ? 'near code_end in color.asm and the one in color_combat.asm.' : 'near code_end in engine.asm.'))),
       [['Create', () => inp.value.trim(), 'primary'], ['Cancel', null]]);
       if (!nm) return;
       if (!/^[A-Za-z0-9_.-]+\.(asm|inc)$/.test(nm) || all[nm] !== undefined || GENERATED.includes(nm)) return toast('Use a new name like my_code.asm', 'error');
-      app.change(pp => { pp.engineOverrides[nm] = `; ${nm}\n; Your own code. Include it from engine.asm.\n`; });
+      app.change(pp => { pp.engineOverrides[nm] = `; ${nm}\n; Your own code. Include it from ${mainFile(p)}.\n`; });
       openScript(app, nm);
     } }, '+ New script'),
     !ro && changed && app.engineFiles[cur] ? h('button', { class: 'small danger', onclick: () => { app.change(pp => { delete pp.engineOverrides[cur]; }, { rerender: true }); toast('Back to the built-in ' + cur); } }, 'Revert to built-in') : null,

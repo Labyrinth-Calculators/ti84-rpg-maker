@@ -1,7 +1,6 @@
 // The Debugger panel: pause, step, breakpoints on labels, the Z80
 // registers, the engine's variables and a memory view.
 import { h, toast } from '../ui.js';
-import { CPU_HZ } from '../../emu/calc.js';
 import * as playView from '../views/play.js';
 
 const hex = (v, n = 4) => '$' + (v >>> 0).toString(16).toUpperCase().padStart(n, '0');
@@ -9,10 +8,19 @@ const hex = (v, n = 4) => '$' + (v >>> 0).toString(16).toUpperCase().padStart(n,
 // variables of the engine worth watching (label: bytes)
 const WATCH = [['px', 1], ['py', 1], ['php', 1], ['pinv', 1], ['roomidx', 1], ['stg_num', 1], ['gs_maxhp', 1], ['gs_gems', 2], ['gs_keys', 1], ['gs_bells', 1], ['gs_boss', 1], ['gs_swlv', 1], ['gs_shlv', 1]];
 
-// nearest label at or below an address
-function where(syms, a) {
+// nearest label at or below an address of code
+function where(run, a) {
+  let syms = run.syms, from = run.calc.model.userMem - 2, to = 0xC000;
+  if (run.build.color && a < from) {
+    if (a >= syms.DRAWCODE) { from = syms.DRAWCODE; to = syms.draw_end; }
+    else {                        // in the overlay that is loaded
+      const o = run.build.overlays[run.calc.mem[syms.ovl_now] - 1];
+      if (o) syms = o.syms;
+      from = run.syms.OVL; to = from + (o?.size || 0);
+    }
+  }
   let best = null, bv = -1;
-  for (const [k, v] of Object.entries(syms)) if (v <= a && v > bv && v >= 0x9D93 && v < 0xC000) { best = k; bv = v; }
+  for (const [k, v] of Object.entries(syms)) if (v <= a && v > bv && v >= from && v < to) { best = k; bv = v; }
   return best ? (a === bv ? best : `${best}+${a - bv}`) : '';
 }
 
@@ -39,12 +47,12 @@ export function renderDebugger(app, box) {
   const refresh = () => {
     const c = calc(), S = syms();
     if (!c) { state.textContent = 'Not running. Open ▶ Play to start the game.'; regs.textContent = ''; return; }
-    state.textContent = c.exited ? (c.error ? 'Crashed: ' + c.error : 'Ended') : c.paused ? `Paused at ${hex(c.cpu.regs.pc)} ${where(S, c.cpu.regs.pc)}` : 'Running';
+    state.textContent = c.exited ? (c.error ? 'Crashed: ' + c.error : 'Ended') : c.paused ? `Paused at ${hex(c.cpu.regs.pc)} ${where(playView.current(), c.cpu.regs.pc)}` : 'Running';
     state.className = 'dbg-state ' + (c.exited ? 'err' : c.paused ? 'paused' : 'ok');
     const r = c.cpu.regs;
     const pair = (hi, lo) => ((r[hi] << 8) | r[lo]);
     regs.textContent = [
-      `PC ${hex(r.pc)}  ${where(S, r.pc)}`,
+      `PC ${hex(r.pc)}  ${where(playView.current(), r.pc)}`,
       `SP ${hex(r.sp)}   AF ${hex(pair('a', 'f'))}   BC ${hex(pair('b', 'c'))}`,
       `DE ${hex(pair('d', 'e'))}   HL ${hex(pair('h', 'l'))}   IX ${hex(r.ix)}   IY ${hex(r.iy)}`,
       `flags  S${(r.f >> 7) & 1} Z${(r.f >> 6) & 1} H${(r.f >> 4) & 1} P${(r.f >> 2) & 1} N${(r.f >> 1) & 1} C${r.f & 1}`,
@@ -82,7 +90,7 @@ export function renderDebugger(app, box) {
       h('div', { class: 'toolrow' },
         h('button', { class: 'small', title: 'Pause or continue (F8)', onclick: () => { const c = calc(); if (!c) return; if (c.paused) c.resume(); else c.paused = true; refresh(); } }, '⏯ Pause / Continue'),
         h('button', { class: 'small', title: 'One instruction (F10)', onclick: () => { const c = calc(); if (!c) return; c.paused = true; c.step(); refresh(); } }, '↧ Step'),
-        h('button', { class: 'small', title: 'Run 1/30 of a second, then pause', onclick: () => { const c = calc(); if (!c) return; c.resume(); c.run(CPU_HZ / 30); c.paused = true; refresh(); } }, '⇥ Run 1/30 s'),
+        h('button', { class: 'small', title: 'Run 1/30 of a second, then pause', onclick: () => { const c = calc(); if (!c) return; c.resume(); c.run(c.model.hz / 30); c.paused = true; refresh(); } }, '⇥ Run 1/30 s'),
         state),
       regs,
       h('div', { class: 'toolrow' }, h('b', {}, 'Breakpoints'), bpIn), bps),

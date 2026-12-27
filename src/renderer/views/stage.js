@@ -3,7 +3,8 @@
 import { h, field, section, numField, select, textField, toast, modal, clone, drawArt, LCD_BG, LCD_FG } from '../ui.js';
 import { artPicker, libArt } from '../pickers.js';
 import { TILE_FLAG_INFO, BEHAVIORS, BEHAVIOR_INFO, ENEMY_FLAGS, BOSS_FLAGS, BOSS_PATTERNS, THING_INFO, LIMITS, WIND_DIRS, stageVarName } from '../../core/defs.js';
-import { StageLayout, packStage } from '../../core/pack.js';
+import { StageLayout, packStage, maxStageBytes, stageArtGroups } from '../../core/pack.js';
+import { isColor, colorNotes, noteText } from '../../core/color.js';
 import { defaultEnemyArt } from '../../core/templates.js';
 
 const TABS = [['map', 'Map'], ['tiles', 'Tiles'], ['enemies', 'Enemies & boss'], ['talk', 'Characters'], ['text', 'Stage text'], ['settings', 'Size & settings']];
@@ -75,8 +76,8 @@ function mapTab(app, body, st, si) {
     for (const t of st.things) {
       const rows = thingArt(p, st, t);
       if (rows) {
-        // a white halo, like the calculator draws
-        drawArt(ctx, rows.map(r => r.replace(/X/g, 'o')), t.x * Z - 1, t.y * Z, vs.zoom);
+        // a white halo, like the black and white calculator draws
+        if (!isColor(p)) drawArt(ctx, rows.map(r => r.replace(/X/g, 'o')), t.x * Z - 1, t.y * Z, vs.zoom);
         drawArt(ctx, rows, t.x * Z, t.y * Z, vs.zoom);
       } else { ctx.fillStyle = '#c33'; ctx.fillRect(t.x * Z + 4, t.y * Z + 4, Z - 8, Z - 8); }
       if (t.type === 'npc') { ctx.fillStyle = '#2a6'; ctx.font = `bold ${Math.max(9, Z / 2)}px sans-serif`; ctx.fillText('💬', t.x * Z + Z * 0.55, t.y * Z + Z * 0.4); }
@@ -115,7 +116,10 @@ function mapTab(app, body, st, si) {
     if (!st.start) out.push('there is no start point');
     for (const t of st.things) if (t.type.startsWith('enemy') && !st.enemies[Number(t.type.slice(5)) - 1]) out.push(`an enemy of kind ${t.type.slice(5)} is placed, but that kind is not set up (Enemies & boss)`);
     try { packStage(p, st, si + 1); } catch (e) { if (!out.length) out.push(e.message); }
-    if (!out.length) probBox.append(h('div', { class: 'ok' }, '✓ This stage is ready to play.'));
+    if (!out.length) {
+      probBox.append(h('div', { class: 'ok' }, '✓ This stage is ready to play.'));
+      if (isColor(p)) for (const n of colorNotes({ ...p, stages: [st] }, stageArtGroups).filter(n => n.stage !== null)) probBox.append(h('p', { class: 'hint' }, noteText({ ...n, stage: si })));
+    }
     else probBox.append(h('div', { class: 'err' }, h('b', {}, 'To fix before playing:'), h('ul', {}, out.slice(0, 12).map(x => h('li', {}, x)))));
   };
 
@@ -432,7 +436,7 @@ function settingsTab(app, body, st) {
         }
         S(s => resizeStage(s, nw, nh));
       } }, 'Resize')),
-    h('p', { class: 'hint' }, `A screen is 12 × 7 tiles, the whole calculator display. Up to ${LIMITS.maxScreens} screens; the stage file must stay under ${LIMITS.stageBytes} bytes. New screens get a wall border: open exits where you want them.`)));
+    h('p', { class: 'hint' }, `A screen is 12 × 7 tiles, the whole calculator display. Up to ${LIMITS.maxScreens} screens; the stage file must stay under ${maxStageBytes(app.project)} bytes. New screens get a wall border: open exits where you want them.`)));
   body.append(section('Stage beat',
     field('Beat', select([[0, 'Off'], [31, 'Fast'], [63, 'Medium'], [127, 'Slow']], st.pulse || 0, v => S(s => { s.pulse = Number(v); })),
       'Tile slots 12 and 13 swap on every beat (rising lava, timed gates).')));

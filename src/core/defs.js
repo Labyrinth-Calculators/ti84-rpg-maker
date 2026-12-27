@@ -28,7 +28,7 @@ export const THING_INFO = {
   boss: 'Boss (16x16, top-left)', key: 'Gate key', vessel: 'Heart vessel (+1 max heart)',
   stash: 'Gem stash', heart: 'Heart', gem: 'Gem', boulder: 'Rolling boulder', npc: 'Character / sign (talks)',
 };
-export const LIMITS = { stageBytes: 3072, thingsPerScreen: 7, maxScreens: 32, maxStages: 35, tilesPerStage: 15 };
+export const LIMITS = { stageBytes: 3072, colorStageBytes: 4096, thingsPerScreen: 7, maxScreens: 32, maxStages: 35, tilesPerStage: 15 };
 
 // Engine sprites in the order data.inc lists them.
 export const ENGINE_SPRITES = [

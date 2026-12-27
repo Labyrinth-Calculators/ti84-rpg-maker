@@ -20,19 +20,24 @@ export const KEYS = {
   graph: [0xBF, 0], trace: [0xBF, 1], zoom: [0xBF, 2], window: [0xBF, 3], yequ: [0xBF, 4], '2nd': [0xBF, 5], mode: [0xBF, 6], del: [0xBF, 7],
 };
 
-const BCALL = { ChkFindSym: 0x42F1, CreateAppVar: 0x4E6A, DelVarArc: 0x4FC6, MemChk: 0x42E5, InsertMem: 0x42F7,
+const swap = o => Object.fromEntries(Object.entries(o).map(([k, v]) => [v, k]));
+const BCALLS = { ChkFindSym: 0x42F1, CreateAppVar: 0x4E6A, DelVarArc: 0x4FC6, MemChk: 0x42E5, InsertMem: 0x42F7,
   PutS: 0x450A, NewLine: 0x452E, GrBufClr: 0x4BD0, ClrLCDFull: 0x4540, HomeUp: 0x4558 };
+const BCALLS_COLOR = { ChkFindSym: 0x42E8, CreateAppVar: 0x4E4F, DelVarArc: 0x4FAB, MemChk: 0x42DC, PutS: 0x4501, NewLine: 0x4525,
+  ClrScrnFull: 0x453D, HomeUp: 0x454F, DrawStatusBar: 0x54F4, DelRes: 0x4A0B };
 
 export class Calc {
+  static MODEL = { color: false, hz: CPU_HZ, op1: OP1, iy: 0x89F0, userMem: 0x9D95, archivePage: 0x08, ramTop: 0xF000, bcalls: swap(BCALLS), width: 96, height: 64 };
   // program: the engine binary as assembled (AsmPrgm marker first)
   // split: bytes of it Asm( copies (the rest comes from the data AppVar)
   // appvars: [{ name, data: Uint8Array, archived }]
   constructor({ program, split, appvars = [], save = null, saveName = null }) {
+    this.model = this.constructor.MODEL;
     this.mem = new Uint8Array(0x10000);
     this.flash = new Map();
     this.page = 0;
     this.vars = new Map();
-    this.ramPtr = 0xD000;
+    this.ramPtr = this.firstFree(program);
     this.home = [];
     this.lcd = new Uint8Array(12 * 64);
     this.row = 0; this.col = 0; this.mask = 0xFF;
@@ -50,15 +55,19 @@ export class Calc {
     for (const v of appvars.filter(v => !v.archived)) this.alloc(v.name, v.data);
     // Asm( copies the program part to $9D95; behind it is junk until
     // the game copies its data AppVar in.
-    const prog = program.slice(0, 2 + split);
-    this.mem.set(prog, 0x9D93);
-    this.mem.fill(0xFF, 0x9D93 + prog.length, Math.min(0x10000, 0x9D93 + program.length));
-    this.mem[0x89EC] = (split + 2) & 0xFF; this.mem[0x89ED] = (split + 2) >> 8;   // asm_prgm_size
+    this.loadProgram(program, split);
     this.mem[0x0100] = 0x76;                                                      // exit trap: halt
     this.mem[0xFFF0] = 0x00; this.mem[0xFFF1] = 0x01;                             // ret -> 0100h
     this.cpu = new Z80(this);
     const r = this.cpu.regs;
-    r.sp = 0xFFF0; r.iy = 0x89F0; r.pc = 0x9D95;
+    r.sp = 0xFFF0; r.iy = this.model.iy; r.pc = this.model.userMem;
+  }
+  firstFree() { return 0xD000; }
+  loadProgram(program, split) {
+    const prog = program.slice(0, 2 + split);
+    this.mem.set(prog, 0x9D93);
+    this.mem.fill(0xFF, 0x9D93 + prog.length, Math.min(0x10000, 0x9D93 + program.length));
+    this.mem[0x89EC] = (split + 2) & 0xFF; this.mem[0x89ED] = (split + 2) >> 8;   // asm_prgm_size
   }
 
   // ---- Hal
@@ -113,7 +122,7 @@ export class Calc {
     return addr;
   }
   makeArchive(list) {
-    const page = 0x08, off = 0x3F00;          // the first entry crosses a page
+    const page = this.model.archivePage, off = 0x3F00;   // the first entry crosses a page
     const flat = [];
     for (const v of list) {
       const pos = off + flat.length;
@@ -136,7 +145,7 @@ export class Calc {
   }
   op1Name() {
     let s = '';
-    for (let i = 0; i < 8; i++) { const c = this.mem[OP1 + 1 + i]; if (!c) break; s += String.fromCharCode(c); }
+    for (let i = 0; i < 8; i++) { const c = this.mem[this.model.op1 + 1 + i]; if (!c) break; s += String.fromCharCode(c); }
     return s;
   }
   setCarry(on) { const r = this.cpu.regs; r.f = on ? (r.f | 1) : (r.f & 0xFE); }
@@ -144,11 +153,11 @@ export class Calc {
     const r = this.cpu.regs, m = this.mem;
     const sp = r.sp;
     const ret = m[sp] | (m[sp + 1] << 8);
-    const id = m[ret] | (m[ret + 1] << 8);
+    const id = this.model.bcalls[m[ret] | (m[ret + 1] << 8)];
     r.sp = (sp + 2) & 0xFFFF;
     r.pc = (ret + 2) & 0xFFFF;
     switch (id) {
-      case BCALL.ChkFindSym: {
+      case 'ChkFindSym': {
         const v = this.vars.get(this.op1Name());
         if (!v) { this.setCarry(true); return; }
         r.hl = 0xFE00;
@@ -156,28 +165,29 @@ export class Calc {
         this.setCarry(false);
         return;
       }
-      case BCALL.CreateAppVar: {
+      case 'CreateAppVar': {
         const name = this.op1Name();
         if (this.vars.has(name)) throw new Error('CreateAppVar: ' + name + ' exists');
         r.de = this.alloc(name, new Uint8Array(r.hl));
         r.hl = 0xFE00;
         return;
       }
-      case BCALL.DelVarArc:
+      case 'DelVarArc':
         for (const [k, v] of this.vars) if (v.addr === r.de) this.vars.delete(k);
         return;
-      case BCALL.MemChk: r.hl = 0xF000 - this.ramPtr; return;
-      case BCALL.InsertMem: {
+      case 'MemChk': r.hl = Math.max(0, this.model.ramTop - this.ramPtr); return;
+      case 'InsertMem': {
         const size = m[0x89EC] | (m[0x89ED] << 8);
         if (r.de !== 0x9D95 + size) throw new Error('InsertMem not right behind the program');
         return;
       }
-      case BCALL.PutS: {
+      case 'PutS': {
         let a = r.hl, t = '';
         while (m[a]) t += String.fromCharCode(m[a++]);
         this.home.push(t);
         return;
       }
+      case undefined: throw new Error(`the program called an OS routine ($${(m[ret] | (m[ret + 1] << 8)).toString(16).toUpperCase()}) this emulator does not have`);
       default: return;     // screen clears and the like: nothing to do
     }
   }
@@ -208,12 +218,14 @@ export class Calc {
     const cpu = this.cpu, pc = cpu.regs.pc;
     if (pc === 0x0028) { this.bcall(); this.tStateCount += 100; return true; }
     if (pc === 0x0100) { this.exited = true; return false; }
-    if (pc < 0x4000 || (pc >= 0x8000 && pc < 0x9D93) || pc >= 0xC000) {
+    if (!this.canRun(pc)) {
       throw new Error(`the program jumped to $${pc.toString(16).toUpperCase().padStart(4, '0')}, where a real calculator would crash`);
     }
     cpu.step();
     return true;
   }
+
+  canRun(pc) { return pc >= 0x4000 && pc < 0xC000 && !(pc >= 0x8000 && pc < 0x9D93); }
 
   // Debugger: step one instruction while paused, or carry on.
   step() {
@@ -231,4 +243,89 @@ export class Calc {
     }
     return out;
   }
+}
+
+// A TI-84 Plus C Silver Edition: 15 MHz, other OS addresses, 256 Flash
+// pages (ports 06h and 0Eh), crystal timer 1 (ports 30h-32h) and the
+// 320x240 ILI9335 color LCD behind ports 10h and 11h.
+export class ColorCalc extends Calc {
+  static MODEL = { color: true, hz: 15_000_000, op1: 0x84AE, iy: 0x8B26, userMem: 0xA60B, archivePage: 0x7F, ramTop: 0xFD9E - 600,
+    bcalls: swap(BCALLS_COLOR), width: 320, height: 240 };
+
+  // user RAM holds the running copy, the program itself, then variables
+  firstFree(program) { return 0xA60B + 2 * program.length + 20; }
+  loadProgram(program) {
+    // nothing may count on RAM being zero
+    for (let a = 0x8000; a < 0xA609; a++) this.mem[a] = 0xA5;
+    this.mem.set(program, 0xA609);
+    this.vram = new Uint16Array(320 * 240);
+    this.lcdRegs = { 0x03: 0x1038, 0x50: 0, 0x51: 239, 0x52: 0, 0x53: 319, 0x20: 0, 0x21: 0 };
+    this.lcdReg = 0; this.lcdHalf = -1; this.lcdX = 0; this.lcdY = 0; this.lcdWrites = 0;
+    this.pageHigh = 0; this.timerFreq = 0; this.timerEnd = Infinity;
+  }
+  alloc(name, data) {
+    const addr = super.alloc(name, data);
+    if (this.ramPtr > this.model.ramTop) throw new Error('the calculator ran out of RAM');
+    return addr;
+  }
+  canRun(pc) {
+    // the program, the drawing code (plotSScreen) and the overlays (statVars)
+    return (pc >= 0xA609 && pc < 0xC000) || (pc >= 0x987C && pc < 0x9B7C) || (pc >= 0x8C1C && pc < 0x8E2F);
+  }
+  readMemory(a) {
+    if (a >= 0x4000 && a < 0x8000) {
+      const p = this.flash.get((this.page & 0x7F) | (this.pageHigh & 1) << 7);
+      return p ? p[a - 0x4000] : 0xFF;
+    }
+    return this.mem[a];
+  }
+  readPort(port) {
+    port &= 0xFF;
+    if (port === 0x0E) return this.pageHigh;
+    if (port === 0x04) return this.tStateCount >= this.timerEnd ? 0x20 : 0;
+    return super.readPort(port);
+  }
+  writePort(port, val) {
+    port &= 0xFF;
+    switch (port) {
+      case 0x0E: this.pageHigh = val; return;
+      case 0x30: this.timerFreq = val; this.timerEnd = Infinity; return;
+      case 0x31: return;
+      case 0x32: if (this.timerFreq === 0x41) this.timerEnd = this.tStateCount + Math.floor(val * 33 * this.model.hz / 32768); return;
+      case 0x10:
+        this.tStateCount += 3;              // the LCD wait states
+        this.lcdReg = val; this.lcdHalf = -1;
+        if (val === 0x22) { this.lcdY = this.lcdRegs[0x20]; this.lcdX = this.lcdRegs[0x21]; }
+        return;
+      case 0x11: {
+        this.tStateCount += 3;
+        if (this.lcdHalf < 0) { this.lcdHalf = val; return; }
+        const v = this.lcdHalf << 8 | val, g = this.lcdRegs;
+        this.lcdHalf = -1;
+        if (this.lcdReg !== 0x22) { g[this.lcdReg] = v; return; }
+        if (this.lcdX < 320 && this.lcdY < 240) this.vram[this.lcdY * 320 + this.lcdX] = v;
+        // left to right inside the window, then down, then from the top again
+        if (++this.lcdX > g[0x53]) { this.lcdX = g[0x52]; if (++this.lcdY > g[0x51]) this.lcdY = g[0x50]; }
+        this.lcdWrites++;
+        return;
+      }
+      default: super.writePort(port, val);
+    }
+  }
+  // 320x240 pixels as RGBA bytes
+  rgba(out = new Uint8ClampedArray(320 * 240 * 4)) {
+    for (let i = 0, o = 0; i < this.vram.length; i++, o += 4) {
+      const v = this.vram[i], r = v >> 11, g = v >> 5 & 63, b = v & 31;
+      out[o] = r << 3 | r >> 2; out[o + 1] = g << 2 | g >> 4; out[o + 2] = b << 3 | b >> 2; out[o + 3] = 255;
+    }
+    return out;
+  }
+}
+
+// The right calculator for a finished build (see core/build.js).
+export function calcFor(build, save = null) {
+  const names = build.names;
+  const appvars = build.files.filter(f => f.kind !== 'program').map(f => ({ name: f.name, data: build.bins[f.name], archived: true }));
+  const opts = { program: build.bins[names.program], split: build.split, appvars, save, saveName: names.save };
+  return build.color ? new ColorCalc(opts) : new Calc(opts);
 }

@@ -33,6 +33,6 @@ export async function assemble(files, main, opts = {}) {
   let rc;
   try { rc = P.callMain(['--bin', '-I', '/src', '/src/' + main, '/out.bin', '/out.sym']); }
   catch (e) { rc = typeof e === 'object' && 'status' in e ? e.status : -1; log += String(e && e.message || e); }
-  if (rc !== 0) return { ok: false, log: log.trim() || 'assembly failed' };
+  if (rc !== 0) return { ok: false, log: log.replace(/\/src\//g, '').trim() || 'assembly failed' };
   return { ok: true, bin: P.FS.readFile('/out.bin'), syms: parseSyms(P.FS.readFile('/out.sym', { encoding: 'utf8' })), log };
 }

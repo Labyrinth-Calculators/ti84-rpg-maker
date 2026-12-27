@@ -97,6 +97,11 @@ textarea.calctext { min-height: 130px; max-width: 280px; }
 .swatch { display: inline-block; width: 14px; height: 14px; border-radius: 3px; vertical-align: -2px; margin-right: 6px; border: 1px solid #0006; }
 .swatch.sblack { background: var(--lcdfg); } .swatch.swhite { background: var(--lcd); }
 .swatch.sclear { background: repeating-conic-gradient(#ddd 0 25%, #999 0 50%) 0 0/8px 8px; }
+.palgrid { display: flex; flex-wrap: wrap; gap: 4px; max-width: 480px; }
+.palgrid button { width: 28px; height: 28px; padding: 0; border-radius: 5px; border: 1px solid #0008; }
+.palgrid button.on { outline: 2px solid var(--accent); outline-offset: 1px; }
+.palgrid button.sclear { background: repeating-conic-gradient(#ddd 0 25%, #999 0 50%) 0 0/8px 8px; }
+input[type=color] { width: 48px; height: 28px; padding: 2px; cursor: pointer; }
 .enginegrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; }
 
 .stagehead { display: flex; align-items: center; gap: 12px; }
@@ -132,6 +137,7 @@ textarea.calctext { min-height: 130px; max-width: 280px; }
 .playlayout { display: grid; grid-template-columns: auto minmax(300px, 1fr); gap: 16px; align-items: start; }
 .calc { background: linear-gradient(#3a3f46, #2b2f35); border-radius: 18px; padding: 22px; width: 530px; }
 .screen { width: 480px; height: 320px; border: 10px solid #20242a; border-radius: 6px; outline: none; }
+.screen.color { height: 360px; }
 .screen:focus { box-shadow: 0 0 0 2px var(--accent2); }
 .playmsg { min-height: 20px; margin: 8px 2px; font-size: 13px; color: var(--dim); white-space: pre-wrap; }
 .playmsg.err { color: #f08a86; }
@@ -288,6 +294,7 @@ body.promode input:focus, body.promode textarea:focus, body.promode select:focus
 .bplist .bp { color: #f08a86; font-family: Consolas, monospace; }
 .ws-play .playlayout { grid-template-columns: auto minmax(240px, 360px); }
 .ws-play canvas.screen { width: 384px; height: 256px; }
+.ws-play canvas.screen.color { height: 288px; }
 .ws-play .card.calc { padding: 12px; width: 430px; }
 .ws-play .keypad { transform: scale(.85); transform-origin: top left; margin-bottom: -40px; }
 .dbg { grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); }

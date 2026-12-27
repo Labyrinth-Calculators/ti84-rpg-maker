@@ -2,10 +2,13 @@
 // reads: the stage AppVars, the engine's data.inc and config.inc, and the
 // TI file wrappers (.8xp / .8xv).
 import { tileBytes, spriteBytes, sprite16Bytes, enc, FONT, FONTORDER, bits, TEXT_W } from './art.js';
+import { isColor, makePalette, quarters, screenColors } from './color.js';
 import { ENGINE_SPRITES, ENGINE_TEXTS, TILE_FLAGS, BEHAVIORS, ENEMY_FLAGS, BOSS_FLAGS,
   BOSS_PATTERNS, THING_TYPES, WIND_DIRS, LIMITS, MILESTONE_REWARDS, BATTLE_MENU, stageVarName, varNames } from './defs.js';
 
 const BLANK_TILE = Array(8).fill('........');
+
+export const maxStageBytes = project => isColor(project) ? LIMITS.colorStageBytes : LIMITS.stageBytes;
 
 export function flagBits(list, table) {
   let v = 0;
@@ -105,6 +108,35 @@ export function stageTalkers(stage) {
   return stage.talkers || [];
 }
 
+function monoStageArt(project, stage) {
+  const tiles = [], enemies = [];
+  for (let i = 0; i < 16; i++) tiles.push(...tileBytes(i < 15 && stage.tiles[i] ? tileArt(project, stage.tiles[i].art) : BLANK_TILE));
+  for (const e of stage.enemies || []) for (const f of [0, 1]) enemies.push(...spriteBytes(spriteArt(project, e.art[f])));
+  while (enemies.length < 128) enemies.push(0);
+  const boss = [0, 1].flatMap(f => sprite16Bytes(spriteArt(project, stage.boss.art[f], 16)));
+  return { tiles, enemies, boss, talker: t => spriteBytes(spriteArt(project, t.art)) };
+}
+
+// The art of a stage that shares a palette, for color games.
+export function stageArtGroups(project, stage) {
+  const used = stage.tiles.slice(0, 15).filter(Boolean).map(t => tileArt(project, t.art));
+  const small = [...(stage.enemies || []).flatMap(e => e.art.slice(0, 2)), ...stageTalkers(stage).map(t => t.art)].map(n => spriteArt(project, n));
+  const boss = stage.boss.art.slice(0, 2).map(n => spriteArt(project, n, 16));
+  return { tiles: used, sprites: [...small, ...boss] };
+}
+// Two palettes, then 32 bytes per 8x8 picture (4 bits a pixel).
+function colorStageArt(project, stage) {
+  const g = stageArtGroups(project, stage);
+  const spare = g.tiles[0] || BLANK_TILE;           // empty slots are never seen: no colors for them
+  const tp = makePalette(project, [...g.tiles, spare]), sp = makePalette(project, g.sprites, screenColors(project).panel);
+  const tiles = [...tp.bytes, ...sp.bytes], enemies = [];
+  for (let i = 0; i < 16; i++) tiles.push(...tp.pack(i < 15 && stage.tiles[i] ? tileArt(project, stage.tiles[i].art) : spare));
+  for (const e of stage.enemies || []) for (const f of [0, 1]) enemies.push(...sp.pack(spriteArt(project, e.art[f])));
+  while (enemies.length < 256) enemies.push(0);
+  const boss = [0, 1].flatMap(f => quarters(spriteArt(project, stage.boss.art[f], 16)).flatMap(q => sp.pack(q)));
+  return { tiles, enemies, boss, talker: t => sp.pack(spriteArt(project, t.art)) };
+}
+
 export function packStage(project, stage, num, engine = {}) {
   const L = new StageLayout(stage);
   const probs = L.problems();
@@ -145,22 +177,12 @@ export function packStage(project, stage, num, engine = {}) {
   if (!start) throw new Error('the stage has no start point');
   if (bossRoom === null) throw new Error('the stage has no boss');
   sec.push(ents);
-  // tile art and flags
-  const tg = [];
-  for (let i = 0; i < 16; i++) tg.push(...tileBytes(i < 15 && stage.tiles[i] ? tileArt(project, stage.tiles[i].art) : BLANK_TILE));
-  sec.push(tg);
-  sec.push(L.flags);
-  // enemy art: 4 kinds x 2 frames
-  const eg = [];
+  // tile art and flags, enemy art (4 kinds x 2 frames), boss art
+  const b = stage.boss;
   const en = stage.enemies || [];
   if (en.length > 4) throw new Error('a stage can have at most 4 kinds of enemy');
-  for (const e of en) {
-    eg.push(...spriteBytes(spriteArt(project, e.art[0])), ...spriteBytes(spriteArt(project, e.art[1])));
-  }
-  while (eg.length < 128) eg.push(0);
-  sec.push(eg);
-  const b = stage.boss;
-  sec.push([...sprite16Bytes(spriteArt(project, b.art[0], 16)), ...sprite16Bytes(spriteArt(project, b.art[1], 16))]);
+  const art = isColor(project) ? colorStageArt(project, stage) : monoStageArt(project, stage);
+  sec.push(art.tiles, L.flags, art.enemies, art.boss);
   const scr = [...b.scripts];
   if (!scr.length) throw new Error('the boss needs at least one attack script');
   while (scr.length < 3) scr.push(scr[scr.length - 1]);
@@ -181,7 +203,7 @@ export function packStage(project, stage, num, engine = {}) {
     const tk = stageTalkers(stage);
     const tb = [tk.length];
     for (const t of tk) {
-      tb.push(...spriteBytes(spriteArt(project, t.art)));
+      tb.push(...art.talker(t));
       const pages = t.pages.length ? t.pages : [''];
       tb.push(pages.length);
       pages.forEach((p, i) => tb.push(...enc(p, TEXT_W, 7, `dialogue page ${i + 1} of ${t.name || 'a character'}`)));
@@ -191,7 +213,7 @@ export function packStage(project, stage, num, engine = {}) {
   // header
   const SH = 68;
   const hd = Array(SH).fill(0);
-  hd[0] = 'O'.charCodeAt(0);
+  hd[0] = (isColor(project) ? 'C' : 'O').charCodeAt(0);
   hd[1] = num;
   hd[2] = L.w; hd[3] = L.h; hd[4] = L.n;
   const sr = L.roomOf(start.x, start.y);
@@ -223,7 +245,8 @@ export function packStage(project, stage, num, engine = {}) {
     body.push(...s); off += s.length;
   });
   const data = Uint8Array.from([...hd, ...body]);
-  if (data.length > LIMITS.stageBytes) throw new Error(`the stage is ${data.length} bytes (at most ${LIMITS.stageBytes})`);
+  const max = maxStageBytes(project);
+  if (data.length > max) throw new Error(`the stage is ${data.length} bytes (at most ${max})`);
   return data;
 }
 

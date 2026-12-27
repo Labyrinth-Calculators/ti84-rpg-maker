@@ -1,8 +1,9 @@
 // The app shell: project state, undo, files, and the sidebar of views.
-import { h, toast, modal, field } from './ui.js';
+import { h, toast, modal, field, setLook } from './ui.js';
 import { api, fromB64 } from './api.js';
 import { projectFromZip, projectFromEntries, isZip, projectToZip } from '../core/projectzip.js';
 import { blankProject, normalizeProject } from '../core/templates.js';
+import { TARGETS } from '../core/color.js';
 import { nameProblems } from '../core/defs.js';
 import * as gameView from './views/game.js';
 import * as stageView from './views/stage.js';
@@ -114,9 +115,10 @@ export const app = {
   },
 
   render() {
+    setLook(this.project);
     if (this.mode === 'pro') {
       renderPro(this, document.querySelector('#body'));
-      document.querySelector('#gametitle').textContent = this.project.game.title;
+      this.showTitle();
       return;
     }
     const nav = document.querySelector('#nav');
@@ -133,7 +135,11 @@ export const app = {
     catch (e) { console.error(e); main.append(h('div', { class: 'card errbox' }, 'Something went wrong showing this page: ' + e.message)); }
     if (this.sameView === this.view) main.scrollTop = keepScroll;
     this.sameView = this.view;
+    this.showTitle();
+  },
+  showTitle() {
     document.querySelector('#gametitle').textContent = this.project.game.title;
+    document.querySelector('#gametarget').textContent = TARGETS[this.project.game.target].short;
   },
 
   async confirmDiscard() {
@@ -145,10 +151,12 @@ export const app = {
   async newGame() {
     if (!(await this.confirmDiscard())) return;
     const body = h('div', { class: 'form' });
-    let title = 'My RPG', combat = 'realtime';
+    let title = 'My RPG', combat = 'realtime', target = 'mono';
     const t = h('input', { value: title, oninput: e => { title = e.target.value; } });
     body.append(
       field('Game title', t),
+      field('Calculator', h('div', { class: 'radios' }, Object.entries(TARGETS).map(([id, t]) =>
+        h('label', {}, h('input', { type: 'radio', name: 'tg', checked: id === target, onchange: () => { target = id; } }), ' ' + t.label)))),
       field('Combat', h('div', { class: 'radios' },
         h('label', {}, h('input', { type: 'radio', name: 'cb', checked: true, onchange: () => { combat = 'realtime'; } }), ' Real-time action (swing the sword, dodge)'),
         h('label', {}, h('input', { type: 'radio', name: 'cb', onchange: () => { combat = 'turn'; } }), ' Turn-based battles (FIGHT / THROW / GUARD / RUN)'))),
@@ -156,7 +164,7 @@ export const app = {
     const ok = await modal('New game', body, [['Create', true, 'primary'], ['Cancel', false]]);
     if (!ok) return;
     const prog = (title.toUpperCase().replace(/[^A-Z0-9]/g, '') || 'MYRPG').replace(/^[0-9]+/, '').slice(0, 8) || 'MYRPG';
-    const p = blankProject({ title, logo: title.toUpperCase().replace(/[^A-Z0-9 !.,'\-:/?]/g, '').slice(0, 11) || 'MY RPG',
+    const p = blankProject({ title, target, logo: title.toUpperCase().replace(/[^A-Z0-9 !.,'\-:/?]/g, '').slice(0, 11) || 'MY RPG',
       program: prog, prefix: prog.slice(0, 3) });
     p.game.combat = combat;
     this.load(p, null);
@@ -212,7 +220,7 @@ async function boot() {
   document.body.append(
     h('div', { id: 'top' },
       h('div', { class: 'brand' }, h('span', { class: 'logo' }, 'TI-84'), ' RPG Maker'),
-      h('div', { id: 'gametitle' }),
+      h('div', { id: 'gametitle' }), h('span', { id: 'gametarget', class: 'badge' }),
       h('div', { class: 'grow' }),
       h('span', { id: 'savestate' }),
       h('div', { class: 'modesw', title: 'Simple: forms and step-by-step pages. Advanced: an engine-style editor with docks, scripts and a debugger.' },
