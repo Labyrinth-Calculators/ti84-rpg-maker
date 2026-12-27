@@ -1,5 +1,6 @@
 // Small DOM helpers and calculator-look drawing shared by the views.
 import { FONT, FONTORDER, textProblems, cleanText } from '../core/art.js';
+import { isColor, paletteOf, screenColors } from '../core/color.js';
 
 export function h(tag, attrs = {}, ...kids) {
   const el = document.createElement(tag);
@@ -20,7 +21,16 @@ export function h(tag, attrs = {}, ...kids) {
   return el;
 }
 
-export const LCD_BG = '#c6d0b0', LCD_FG = '#1e2619', LCD_DIM = '#b3bd9e';
+// How art and messages look: like the project's calculator. app.render()
+// calls setLook, so everything drawn after it has the right colors.
+const MONO_BG = '#c6d0b0', MONO_FG = '#1e2619';
+export let LCD_BG = MONO_BG, LCD_FG = MONO_FG;
+let look = null;         // color games: { pal, screen }
+export function setLook(project) {
+  look = isColor(project) ? { pal: paletteOf(project), screen: screenColors(project) } : null;
+  LCD_BG = look ? look.pal.o : MONO_BG;
+  LCD_FG = look ? look.pal.X : MONO_FG;
+}
 
 export function canvas(w, h, scale = 1, cls = 'pix') {
   const c = h_canvas(w * scale, h * scale);
@@ -29,10 +39,11 @@ export function canvas(w, h, scale = 1, cls = 'pix') {
 }
 function h_canvas(w, hh) { const c = document.createElement('canvas'); c.width = w; c.height = hh; return c; }
 
-// Draw sprite rows ('X' black, 'o' white, '.' clear) at x, y with scale.
+// Draw sprite rows ('X' black, 'o' white, '.' clear, other letters: colors of
+// the palette) at x, y with scale.
 export function drawArt(ctx, rows, x, y, s, { bg = null, clearColor = null } = {}) {
   rows.forEach((r, yy) => [...r].forEach((c, xx) => {
-    let col = c === 'X' ? LCD_FG : c === 'o' ? LCD_BG : (clearColor || bg);
+    let col = c === 'X' ? LCD_FG : c === 'o' ? LCD_BG : c === '.' ? (clearColor || bg) : look?.pal[c] || '#ff00ff';
     if (!col) return;
     ctx.fillStyle = col;
     ctx.fillRect(x + xx * s, y + yy * s, s, s);
@@ -46,7 +57,7 @@ export function artCanvas(rows, scale = 3, opts = {}) {
   const ctx = c.getContext('2d');
   if (opts.checker !== false) {
     for (let y = 0; y < hh; y++) for (let x = 0; x < w; x++) {
-      ctx.fillStyle = (x + y) % 2 ? '#d3dcbf' : LCD_BG;
+      ctx.fillStyle = look ? ((x + y) % 2 ? '#8b929c' : '#7b828c') : (x + y) % 2 ? '#d3dcbf' : LCD_BG;
       ctx.fillRect(x * scale, y * scale, scale, scale);
     }
   }
@@ -71,12 +82,15 @@ export function messagePreview(text, s = 2, { prompt = '2ND >' } = {}) {
   const c = h_canvas(96 * s, 64 * s);
   c.className = 'pix lcd';
   const ctx = c.getContext('2d');
-  ctx.fillStyle = LCD_BG; ctx.fillRect(0, 0, c.width, c.height);
-  ctx.fillStyle = LCD_FG;
+  const col = look?.screen || { panel: LCD_BG, line: LCD_FG, head: LCD_FG, text: LCD_FG };
+  ctx.fillStyle = col.panel; ctx.fillRect(0, 0, c.width, c.height);
+  ctx.fillStyle = col.line;
   ctx.fillRect(0, 0, 96 * s, s); ctx.fillRect(0, 63 * s, 96 * s, s);
   ctx.fillRect(0, 0, s, 64 * s); ctx.fillRect(95 * s, 0, s, 64 * s);
-  drawText(ctx, text, 3 * s, 4 * s, s);
-  if (prompt) drawText(ctx, prompt, 66 * s, 55 * s, s);
+  const [first, ...rest] = text.split('\n');
+  drawText(ctx, first, 3 * s, 4 * s, s, col.head);
+  drawText(ctx, rest.join('\n'), 3 * s, 11 * s, s, col.text);
+  if (prompt) drawText(ctx, prompt, 66 * s, 55 * s, s, col.head);
   return c;
 }
 

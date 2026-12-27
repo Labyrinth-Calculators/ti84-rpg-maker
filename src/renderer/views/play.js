@@ -1,7 +1,8 @@
 // Play: build the game and run it in the built-in emulator.
 import { h, section, select, toast, LCD_BG, LCD_FG } from '../ui.js';
 import { buildProject } from '../../core/build.js';
-import { Calc, CPU_HZ } from '../../emu/calc.js';
+import { calcFor } from '../../emu/calc.js';
+import { isColor, TARGETS } from '../../core/color.js';
 import { varNames } from '../../core/defs.js';
 
 // PC keys -> calculator keys
@@ -46,7 +47,9 @@ export function render(app, main, opts = {}) {
   vs.speed = vs.speed || 1;
   if (!opts.compact) main.append(h('h1', {}, 'Play'));
   const screen = document.createElement('canvas');
-  screen.width = 96 * 5; screen.height = 64 * 5; screen.className = 'pix lcd screen';
+  const color = isColor(p);
+  const W = color ? 320 : 96, H = color ? 240 : 64;
+  screen.width = W * (color ? 2 : 5); screen.height = H * (color ? 2 : 5); screen.className = 'pix lcd screen' + (color ? ' color' : '');
   const info = h('div', { class: 'playinfo' });
   const report = h('pre', { class: 'report' });
   const msg = h('div', { class: 'playmsg' });
@@ -65,7 +68,7 @@ export function render(app, main, opts = {}) {
   }
   const from = select([['title', 'Title screen (with the save below)'], ...p.stages.map((s, i) => [String(i + 1), `Stage ${i + 1}: ${s.name}`])], vs.playFrom,
     v => { vs.playFrom = v; start(); });
-  const speed = select([[1, 'Normal speed (like a TI-84 Plus)'], [2, '2× speed'], [4, '4× speed'], [0.5, 'Half speed']], vs.speed, v => { vs.speed = Number(v); });
+  const speed = select([[1, `Normal speed (like a ${TARGETS[p.game.target].short})`], [2, '2× speed'], [4, '4× speed'], [0.5, 'Half speed']], vs.speed, v => { vs.speed = Number(v); });
   const saveSel = select([['keep', 'Keep the save between runs'], ['fresh', 'No save (new player)']], vs.saveMode || 'keep', v => { vs.saveMode = v; });
   main.append(h('div', { class: 'playlayout' },
     h('div', { class: 'card calc' }, screen, msg, pad),
@@ -82,11 +85,16 @@ export function render(app, main, opts = {}) {
       opts.compact ? null : section('Build', report))));
 
   const ctx = screen.getContext('2d');
-  const img = ctx.createImageData(96, 64);
-  const off = document.createElement('canvas'); off.width = 96; off.height = 64;
-  const shade = new Float32Array(96 * 64);
+  const img = ctx.createImageData(W, H);
+  const off = document.createElement('canvas'); off.width = W; off.height = H;
+  const shade = new Float32Array(W * H);
   const paint = (calc) => {
-    const px = calc.pixels();
+    if (color) calc.rgba(img.data); else paintMono(calc.pixels());
+    off.getContext('2d').putImageData(img, 0, 0);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(off, 0, 0, screen.width, screen.height);
+  };
+  const paintMono = px => {
     const fg = [0x1e, 0x26, 0x19], bg = [0xc6, 0xd0, 0xb0];
     for (let i = 0; i < px.length; i++) {
       shade[i] = shade[i] * 0.45 + px[i] * 0.55;        // the slow LCD's ghosting
@@ -96,9 +104,6 @@ export function render(app, main, opts = {}) {
       img.data[i * 4 + 2] = bg[2] + (fg[2] - bg[2]) * t;
       img.data[i * 4 + 3] = 255;
     }
-    off.getContext('2d').putImageData(img, 0, 0);
-    ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(off, 0, 0, screen.width, screen.height);
   };
 
   async function start() {
@@ -117,17 +122,16 @@ export function render(app, main, opts = {}) {
     report.textContent = r.report.join('\n');
     app.log?.('Built: ' + r.report.join(' · '));
     const names = varNames(p);
-    const appvars = r.files.filter(f => f.kind !== 'program').map(f => ({ name: f.name, data: r.bins[f.name], archived: true }));
     let save = null;
     if (vs.playFrom !== 'title') save = freshSave(p, Number(vs.playFrom));
     else if ((vs.saveMode || 'keep') === 'keep' && app.lastSave?.key === names.save) save = app.lastSave.bytes;
-    const calc = new Calc({ program: r.bins[names.program], split: r.split, appvars, save, saveName: names.save });
+    const calc = calcFor(r, save), CPU_HZ = calc.model.hz;
     msg.textContent = '';
     run = { calc, raf: 0, last: performance.now(), syms: r.syms, build: r };
     for (const b of app.breakpoints || []) if (r.syms[b] !== undefined) calc.breaks.add(r.syms[b]);
     if (vs.playFrom !== 'title') {
       // skip the title: press 2ND (PLAY) once it is up
-      calc.run(CPU_HZ * 0.4); calc.pressed.add('2nd'); calc.run(CPU_HZ * 0.1); calc.pressed.delete('2nd');
+      calc.run(CPU_HZ * (color ? 1 : 0.4)); calc.pressed.add('2nd'); calc.run(CPU_HZ * 0.1); calc.pressed.delete('2nd');
     }
     run.kd = e => {
       const k = KEYMAP[e.code];
@@ -160,7 +164,7 @@ export function render(app, main, opts = {}) {
     };
     run.raf = requestAnimationFrame(frame);
     screen.focus();
-    info.textContent = `${names.program}: ${r.bins[names.program].length} bytes (program ${r.split + 2}, data ${r.bins[names.data].length}).`;
+    info.textContent = `${names.program}: program ${color ? r.bins[names.program].length : r.split + 2} bytes, data ${r.bins[names.data].length} bytes.`;
   }
   screen.tabIndex = 0;
   start();

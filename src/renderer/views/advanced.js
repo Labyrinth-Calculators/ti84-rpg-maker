@@ -1,11 +1,24 @@
 // Advanced: the engine's source, editable per project, and the raw project.
 import { h, section, toast, modal } from '../ui.js';
-import { buildProject } from '../../core/build.js';
-import { genConfigInc, genNamesInc, engineFeatures } from '../../core/config.js';
-import { genDataInc } from '../../core/pack.js';
+import { buildProject, engineFileNames, mainFile, generatedFile, GENERATED } from '../../core/build.js';
+import { isColor } from '../../core/color.js';
 
 const ABOUT = {
-  'engine.asm': 'The core engine: title screen, walking, rooms, enemies on the field, drawing, text, files and saving.',
+  'engine.asm': 'The engine for the black and white calculators: title screen, drawing, text and files. It includes the shared files (flow, game, map ...).',
+  'color.asm': 'The engine for the TI-84 Plus C: the color screen, drawing, text and files. It includes the shared files (flow, game, map ...) and lists the overlays.',
+  'color_title.asm': 'Overlay: makes the work file and shows the title picture and its menu.',
+  'color_status.asm': 'Overlay: the status screen (MODE).',
+  'color_map.asm': 'Overlay: the map (GRAPH).',
+  'color_pause.asm': 'Overlay: the pause box (ENTER).',
+  'color_stage.asm': 'Overlay: loads a stage file.',
+  'color_combat.asm': 'Overlay: the big part of the combat module (the battle screen, or the boss moves).',
+  'vars.asm': 'The engine\'s variables, the stage header and the save layout.',
+  'flow.asm': 'Stage start, the main loop, game over, stage clear and the ending.',
+  'game.asm': 'The game itself: walking, tiles, doors, rooms, enemies on the field, shots, items and upgrades.',
+  'status.asm': 'The status screen.',
+  'map.asm': 'The map screen.',
+  'keys.asm': 'Reads the keypad.',
+  'rand.asm': 'Random numbers.',
   'combat_realtime.asm': 'Real-time combat: what happens when a sword or thrown weapon hits (he_one) and the boss\'s moves (ai_boss).',
   'combat_turn.asm': 'Turn-based combat: the battle screen and its menu (battle), first strikes (he_one), and a boss that waits (ai_boss).',
 };
@@ -13,7 +26,7 @@ const ABOUT = {
 export function render(app, main) {
   const p = app.project, vs = app.viewState;
   const files = app.engine();
-  const names = Object.keys(app.engineFiles).sort((a, b) => (a === 'engine.asm' ? -1 : b === 'engine.asm' ? 1 : a.localeCompare(b)));
+  const names = engineFileNames(p, app.engineFiles, p.engineOverrides);
   const extra = Object.keys(p.engineOverrides || {}).filter(n => !app.engineFiles[n]);
   const all = [...names, ...extra];
   vs.advFile = vs.advFile && all.includes(vs.advFile) ? vs.advFile : 'combat_' + (p.game.combat === 'turn' ? 'turn' : 'realtime') + '.asm';
@@ -42,7 +55,7 @@ export function render(app, main) {
       n, changed(n) ? h('span', { class: 'badge' }, app.engineFiles[n] ? 'changed' : 'yours') : null));
     list.append(h('button', { class: 'small', onclick: async () => {
       const inp = h('input', { value: 'my_combat.asm' });
-      const nm = await modal('New engine file', h('div', {}, inp, h('p', { class: 'hint' }, 'Then include it from engine.asm (for example: include "my_combat.asm"), or point config at it.')),
+      const nm = await modal('New engine file', h('div', {}, inp, h('p', { class: 'hint' }, `Then include it from ${mainFile(p)} (for example: include "my_combat.asm").`)),
         [['Create', () => inp.value.trim(), 'primary'], ['Cancel', null]]);
       if (!nm || !/^[A-Za-z0-9_.-]+\.(asm|inc)$/.test(nm)) return nm && toast('Use a name like my_code.asm', 'error');
       app.change(pp => { pp.engineOverrides[nm] = '; ' + nm + '\n'; });
@@ -81,10 +94,12 @@ export function render(app, main) {
 
   main.append(section('How the engine fits together',
     h('ul', {},
-      h('li', {}, 'engine.asm includes config.inc first. COMBAT_TURN in it picks combat_turn.asm or combat_realtime.asm (near code_end).'),
-      h('li', {}, 'A combat module provides he_one (a foe was struck), ai_boss (the boss, each frame) and, for turn-based, battle. To write your own, copy one of them, change it, and change the IF near code_end in engine.asm to include yours.'),
-      h('li', {}, 'Code must end below $C000 (the calculator will not run code above it) and the program part must stay under 8 KB for Asm(. Check shows how much room is left.'),
-      h('li', {}, 'Each stage file has a 68-byte header (see the RAM layout at the top of engine.asm) and 14 sections; the editor packs it from your maps.'),
+      isColor(p) ? h('li', {}, 'Color games: color.asm is the program. Programs load at $A60B on this calculator, so only about 6.6 KB of code fits below $C000. The drawing code and the overlays (title, status, map, pause, stage loading, combat) are kept in the DATA file and copied to spare RAM when they are needed. An overlay can be up to 531 bytes and may use every label of color.asm.') : null,
+      isColor(p) ? h('li', {}, 'Combat modules are assembled twice for color games: the parts in IF COMBAT_RES stay in memory, the parts in IF COMBAT_OVL go in the combat overlay. IF COLOR marks code that draws in color.') : null,
+      h('li', {}, mainFile(p) + ' includes config.inc first. COMBAT_TURN in it picks combat_turn.asm or combat_realtime.asm (near code_end).'),
+      h('li', {}, 'A combat module provides he_one (a foe was struck), ai_boss (the boss, each frame) and, for turn-based, battle. To write your own, copy one of them, change it, and change the IF near code_end in ' + mainFile(p) + ' to include yours' + (isColor(p) ? ' (and the one in color_combat.asm).' : '.')),
+      h('li', {}, 'Code must end below $C000 (the calculator will not run code above it) ' + (isColor(p) ? '' : 'and the program part must stay under 8 KB for Asm(') + '. Check shows how much room is left.'),
+      h('li', {}, 'Each stage file has a 68-byte header (see vars.asm) and 14 sections; the editor packs it from your maps.'),
       h('li', {}, 'Free RAM for your module: mod_ram (32 bytes). The engine\'s own variables are listed under ; ---- RAM layout.'))));
 
   const raw = h('textarea', { class: 'code small', spellcheck: 'false' });

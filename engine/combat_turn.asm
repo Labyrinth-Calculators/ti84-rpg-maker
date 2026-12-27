@@ -10,7 +10,11 @@
 ;    he_one   ix = a foe struck by boxa for (hitdmg) damage
 ;    ai_boss  ix = the boss, once a frame
 ;  RAM for this module: mod_ram (32 bytes).
+;  The color engine keeps the part under IF COMBAT_RES in memory and the
+;  part under IF COMBAT_OVL (at most 520 bytes) in an overlay; the
+;  monochrome engine takes both.
 ; =====================================================================
+            IF COMBAT_RES
 bt_foe      equ mod_ram             ; 2
 bt_cur      equ mod_ram+2           ; menu cursor: bit 0 column, bit 1 row
 bt_guard    equ mod_ram+3
@@ -20,7 +24,9 @@ he_one:     ld a,(hitdmg)           ; struck on the field: first strike
             jp battle
 
 ai_boss:    ret                     ; the boss waits for its battle
+            ENDIF
 
+            IF COMBAT_OVL
 battle:
             ld (bt_foe),ix
             ld b,a
@@ -153,7 +159,10 @@ bt_armor:   ld ix,(bt_foe)
             inc b
             ret
 
-; the battle scene: the foe and its HP, Jenkin and his hearts
+            ENDIF
+
+            IF COMBAT_RES
+; the battle scene: the foe and its HP, the player and his hearts
 bt_draw:
             call clr_gbuf
             call draw_border
@@ -161,6 +170,42 @@ bt_draw:
             ld a,(ix+0)
             cp E_BOSS
             jr z,bd_boss
+            IF COLOR
+            dec a                   ; enemy kind: two pictures of 32 bytes
+            add a,a
+            ld l,a
+            ld a,(frame)
+            and 16
+            jr z,bd_f0
+            inc l
+bd_f0:      ld h,0
+            call mul32
+            ld de,(stg_egfx)
+            add hl,de
+            ld bc,$140A             ; x=20 y=10
+            ld a,$20
+            call panel_spr
+            jr bd_hp
+bd_boss:    ld hl,(stg_bgfx)
+            ld bc,$1006             ; four parts from x=16 y=6
+            call bd_part
+            ld b,$18
+            call bd_part
+            ld bc,$100E
+            call bd_part
+            ld b,$18
+            call bd_part
+            jr bd_hp
+bd_part:    push hl
+            push bc
+            ld a,$20
+            call panel_spr
+            pop bc
+            pop hl
+            ld de,32
+            add hl,de
+            ret
+            ELSE
             dec a                   ; enemy kind: 32 bytes each
             rrca
             rrca
@@ -182,6 +227,7 @@ bd_boss:    ld hl,(stg_bgfx)
             ld a,16
             ld e,6
             call putspr16
+            ENDIF
 bd_hp:      ld hl,txt_b_foe
             ld de,$2A0C
             call draw_str
@@ -192,10 +238,17 @@ bd_hp:      ld hl,txt_b_foe
             ld ix,(bt_foe)
             ld a,(ix+5)
             call draw_numa
+            IF COLOR
+            ld hl,(gbase)           ; the player's first picture
+            ld bc,$1419             ; x=20 y=25
+            ld a,$10
+            call panel_spr
+            ELSE
             ld hl,player_0
             ld a,20
             ld e,25
             call putspr
+            ENDIF
             ld hl,txt_b_you
             ld de,$2A1B
             call draw_str
@@ -222,6 +275,24 @@ bt_menu:
 bm_draw:    call bt_draw
             ld hl,txt_b_menu
             ld de,$0A27
+            IF COLOR
+            call draw_body
+            call lcd_copy
+bm_cur:     ld l,45                 ; '>'
+            call bm_mark
+            jr bm_wait
+bm_mark:    ld a,(bt_cur)           ; glyph l at the cursor's place
+            ld d,5
+            bit 0,a
+            jr z,bm_1
+            ld d,45
+bm_1:       ld e,39
+            bit 1,a
+            jr z,bm_2
+            ld e,46
+bm_2:       ld a,l
+            jp draw_char
+            ELSE
             call draw_str
             ld a,(bt_cur)
             ld d,5
@@ -235,12 +306,19 @@ bm_1:       ld e,39
 bm_2:       ld a,45                 ; '>'
             call draw_char
             call lcd_copy
+            ENDIF
 bm_wait:    call frame_delay
             call read_keys
             ld a,(newkeys)
             ld c,a
             and $0F                 ; arrows move the cursor
             jr z,bm_sel
+            IF COLOR
+            push af                 ; wipe the old cursor
+            ld l,36                 ; ' '
+            call bm_mark
+            pop af
+            ENDIF
             and 6                   ; left or right
             ld a,(bt_cur)
             jr z,bm_ud
@@ -248,7 +326,11 @@ bm_wait:    call frame_delay
             jr bm_set
 bm_ud:      xor 2
 bm_set:     ld (bt_cur),a
+            IF COLOR
+            jr bm_cur
+            ELSE
             jr bm_draw
+            ENDIF
 bm_sel:     bit K_2ND,c
             jr z,bm_wait
             ld a,(bt_cur)
@@ -261,7 +343,11 @@ bt_say_n:   ld (bt_num),a
             call bt_draw
             pop hl
             ld de,$0527
+            IF COLOR
+            call draw_body
+            ELSE
             call draw_str
+            ENDIF
             ld a,(bt_num)
             cp $FF
             jr z,bs_w
@@ -275,4 +361,4 @@ bs_w:       ld hl,txt_press
             call draw_str
             call lcd_copy
             jp wait_2nd
-
+            ENDIF

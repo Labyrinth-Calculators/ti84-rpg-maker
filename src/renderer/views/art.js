@@ -4,6 +4,8 @@ import { h, section, field, artCanvas, toast, modal, clone, LCD_BG, LCD_FG, draw
 import { ENGINE_SPRITES, ENGINE_SPRITE_INFO } from '../../core/defs.js';
 import { artPicker } from '../pickers.js';
 import { mirror, vflip } from '../../core/art.js';
+import { isColor, PALETTE_KEYS, colorNotes, noteText } from '../../core/color.js';
+import { stageArtGroups } from '../../core/pack.js';
 
 const KINDS = [['sprite', 'Sprites 8×8'], ['sprite16', 'Boss sprites 16×16'], ['tile', 'Tiles 8×8'], ['engine', 'Player & items']];
 
@@ -70,10 +72,11 @@ export function render(app, main) {
     if (!nm) return;
     if ((kind === 'tile' ? p.tiles : p.sprites)[nm]) return toast('That name is taken', 'error');
     const rows = copyFrom ? clone(getRows(p, kind, copyFrom)) : Array(size).fill('.'.repeat(size));
-    app.change(pp => { if (kind === 'tile') pp.tiles[nm] = rows.map(r => r.replace(/o/g, '.')); else pp.sprites[nm] = { size, rows }; });
+    app.change(pp => { if (kind === 'tile') pp.tiles[nm] = isColor(pp) ? rows.map(r => r.replace(/\./g, 'o')) : rows.map(r => r.replace(/o/g, '.')); else pp.sprites[nm] = { size, rows }; });
     vs.artSel = nm; app.render();
   };
 
+  const notes = isColor(p) ? colorNotes(p, stageArtGroups) : [];
   const editor = sel ? pixelEditor(app, kind, sel, size) : h('p', {}, 'No art yet.');
   const used = sel ? usages(p, kind, sel) : [];
   main.append(h('div', { class: 'artlayout' },
@@ -99,17 +102,20 @@ export function render(app, main) {
           vs.artSel = null; app.render();
         } }, 'Delete')) : null,
       editor,
-      sel ? h('p', { class: 'hint' }, used.length ? 'Used by: ' + used.join(', ') : 'Not used anywhere yet.') : null)));
+      sel ? h('p', { class: 'hint' }, used.length ? 'Used by: ' + used.join(', ') : 'Not used anywhere yet.') : null,
+      notes.map(n => h('p', { class: 'hint' }, noteText(n))))));
 }
 
 function pixelEditor(app, kind, name, size) {
   const p = app.project;
-  const isTile = kind === 'tile';
+  const isTile = kind === 'tile', color = isColor(p);
   const vs = app.viewState;
-  vs.pen = vs.pen || 'X';
-  if (isTile && vs.pen === 'o') vs.pen = '.';
+  if (!vs.pen || (vs.pen !== '.' && !(color ? p.palette[vs.pen] : 'Xo'.includes(vs.pen)))) vs.pen = 'X';
+  const none = isTile && color ? 'o' : '.';          // what an empty pixel is
+  if (isTile && 'o.'.includes(vs.pen)) vs.pen = none;
   const S = size === 16 ? 22 : 36;
   let rows = clone(getRows(p, kind, name));
+  if (none === 'o') rows = rows.map(r => r.replace(/\./g, 'o'));
   const cv = document.createElement('canvas');
   cv.width = cv.height = size * S; cv.className = 'pixeled';
   const ctx = cv.getContext('2d');
@@ -117,9 +123,9 @@ function pixelEditor(app, kind, name, size) {
   const draw = () => {
     for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
       const c = rows[y][x];
-      ctx.fillStyle = c === 'X' ? LCD_FG : c === 'o' || isTile ? LCD_BG : ((x + y) % 2 ? '#e8ecdf' : '#d7ddca');
+      ctx.fillStyle = c === 'X' ? LCD_FG : c === 'o' || (isTile && c === '.') ? LCD_BG : c !== '.' ? p.palette?.[c] || '#ff00ff' : color ? ((x + y) % 2 ? '#8b929c' : '#7b828c') : ((x + y) % 2 ? '#e8ecdf' : '#d7ddca');
       ctx.fillRect(x * S, y * S, S, S);
-      if (c === 'o' && !isTile) { ctx.fillStyle = '#ffffff55'; ctx.fillRect(x * S + S / 3, y * S + S / 3, S / 3, S / 3); }
+      if (c === 'o' && !isTile && !color) { ctx.fillStyle = '#ffffff55'; ctx.fillRect(x * S + S / 3, y * S + S / 3, S / 3, S / 3); }
     }
     ctx.strokeStyle = 'rgba(0,0,0,0.12)';
     for (let i = 1; i < size; i++) {
@@ -129,12 +135,16 @@ function pixelEditor(app, kind, name, size) {
     }
     prev.innerHTML = '';
     // on the calculator: over plain ground and over a busy tile
-    for (const ground of ['plain', 'busy']) {
+    for (const ground of isTile && color ? [] : ['plain', 'busy']) {
       const c = document.createElement('canvas'); c.width = c.height = size * 3 + 24; c.className = 'pix lcd';
       const g = c.getContext('2d');
       g.fillStyle = LCD_BG; g.fillRect(0, 0, c.width, c.height);
-      if (ground === 'busy') for (let y = 0; y < c.height; y += 3) for (let x = 0; x < c.width; x += 3) if (((x + y) / 3) % 2 === 0) { g.fillStyle = LCD_FG; g.fillRect(x, y, 3, 3); }
-      if (!isTile) {
+      if (color && !isTile) {
+        // two of the stage's tiles
+        const st = app.stage(), tile = p.tiles[st.tiles[ground === 'busy' ? 0 : 5]?.art] || p.tiles[st.tiles[0]?.art];
+        if (tile) for (let y = 0; y < c.height; y += 24) for (let x = 0; x < c.width; x += 24) drawArt(g, tile, x, y, 3, { bg: LCD_BG });
+      } else if (ground === 'busy') for (let y = 0; y < c.height; y += 3) for (let x = 0; x < c.width; x += 3) if (((x + y) / 3) % 2 === 0) { g.fillStyle = LCD_FG; g.fillRect(x, y, 3, 3); }
+      if (!isTile && !color) {
         // the engine draws a white outline around sprites
         const m = rows.map(r => [...r].map(ch => ch !== '.'));
         g.fillStyle = LCD_BG;
@@ -168,13 +178,20 @@ function pixelEditor(app, kind, name, size) {
     draw();
   };
   cv.addEventListener('contextmenu', e => e.preventDefault());
-  cv.addEventListener('mousedown', e => { down = true; pen = e.button === 2 ? (isTile ? '.' : '.') : vs.pen; paint(e); });
+  cv.addEventListener('mousedown', e => {
+    const { x, y } = pos(e);
+    if (color && (e.altKey || (isTile && e.button === 2))) {      // pick the color under the mouse
+      if (rows[y]?.[x]) { vs.pen = rows[y][x]; app.render(); }
+      return;
+    }
+    down = true; pen = e.button === 2 ? '.' : vs.pen; paint(e);
+  });
   cv.addEventListener('mousemove', e => { if (down) paint(e); });
   cv.addEventListener('mouseup', () => { if (down) { down = false; commit(); } });
   cv.addEventListener('mouseleave', () => { if (down) { down = false; commit(); } });
   const op = fn => { rows = fn(rows); draw(); commit(); };
   const pens = isTile ? [['X', 'Black'], ['.', 'White']] : [['X', 'Black'], ['o', 'White (solid)'], ['.', 'See-through']];
-  const penRow = h('div', { class: 'toolrow' }, pens.map(([c, label]) =>
+  const penRow = color ? palettePens(app, isTile) : h('div', { class: 'toolrow' }, pens.map(([c, label]) =>
     h('button', { class: 'tool' + (vs.pen === c ? ' on' : ''), onclick: () => { vs.pen = c; app.render(); } },
       h('span', { class: 'swatch s' + (c === '.' ? 'clear' : c === 'o' ? 'white' : 'black') }), label)));
   const tools = h('div', { class: 'toolrow' },
@@ -185,17 +202,43 @@ function pixelEditor(app, kind, name, size) {
     h('button', { class: 'small', onclick: () => op(r => r.map(row => row[row.length - 1] + row.slice(0, -1))) }, '→ Shift'),
     h('button', { class: 'small', onclick: () => op(r => [...r.slice(1), r[0]]) }, '↑ Shift'),
     h('button', { class: 'small', onclick: () => op(r => [r[r.length - 1], ...r.slice(0, -1)]) }, '↓ Shift'),
-    h('button', { class: 'small', onclick: () => op(r => r.map(row => [...row].map(c => c === 'X' ? (isTile ? '.' : 'o') : c === 'o' || (isTile && c === '.') ? 'X' : c).join(''))) }, 'Invert'),
+    color ? null : h('button', { class: 'small', onclick: () => op(r => r.map(row => [...row].map(c => c === 'X' ? (isTile ? '.' : 'o') : c === 'o' || (isTile && c === '.') ? 'X' : c).join(''))) }, 'Invert'),
     h('button', { class: 'small', onclick: () => { clipboard = { size, rows: clone(rows) }; toast('Copied'); } }, 'Copy'),
-    h('button', { class: 'small', disabled: !clipboard || clipboard.size !== size, onclick: () => op(() => clone(clipboard.rows).map(r => isTile ? r.replace(/o/g, '.') : r)) }, 'Paste'),
-    h('button', { class: 'small', onclick: () => op(r => r.map(row => '.'.repeat(row.length))) }, 'Clear'));
+    h('button', { class: 'small', disabled: !clipboard || clipboard.size !== size, onclick: () => op(() => clone(clipboard.rows).map(r => color ? (isTile ? r.replace(/\./g, 'o') : r) : isTile ? r.replace(/o/g, '.') : r)) }, 'Paste'),
+    h('button', { class: 'small', onclick: () => op(r => r.map(row => none.repeat(row.length))) }, 'Clear'));
   draw();
   return h('div', { class: 'pixwrap' },
     penRow,
     h('div', { class: 'pixrow' }, cv, h('div', {}, h('div', { class: 'hint' }, 'On the calculator:'), prev)),
     tools,
-    h('p', { class: 'hint' }, isTile ? 'Tiles are black and white. Left-click draws with the chosen color, right-click draws white.'
+    h('p', { class: 'hint' }, color ? (isTile ? 'Left-click draws with the chosen color, right-click picks up the color under the mouse.' : 'Left-click draws with the chosen color, right-click erases (see-through), Alt-click picks up the color under the mouse.')
+      : isTile ? 'Tiles are black and white. Left-click draws with the chosen color, right-click draws white.'
       : 'Left-click draws with the chosen color, right-click erases (see-through). Use White (solid) for eyes and faces. The engine draws a thin white outline around every sprite so it stays readable over busy ground.'));
+}
+
+// ---- the palette of a color game: pick a color, change it, add or remove one
+function colorUses(p, key) {
+  const has = rows => rows.some(r => r.includes(key));
+  return [...Object.entries(p.tiles).filter(([, r]) => has(r)), ...Object.entries(p.sprites).filter(([, s]) => has(s.rows))].map(([n]) => n);
+}
+function palettePens(app, isTile) {
+  const p = app.project, vs = app.viewState, cur = p.palette[vs.pen];
+  const pickPen = k => { vs.pen = k; app.render(); };
+  const grid = h('div', { class: 'palgrid' },
+    isTile ? null : h('button', { class: 'sclear' + (vs.pen === '.' ? ' on' : ''), title: 'See-through', onclick: () => pickPen('.') }),
+    Object.entries(p.palette).map(([k, hex]) => h('button', { class: vs.pen === k ? 'on' : '', title: hex, 'data-color': k, style: { background: hex }, onclick: () => pickPen(k) })));
+  const free = [...PALETTE_KEYS].find(k => !p.palette[k]);
+  const uses = cur ? colorUses(p, vs.pen) : [];
+  return h('div', {}, grid, h('div', { class: 'toolrow' },
+    cur ? h('label', { class: 'hint' }, 'Chosen color ', h('input', { type: 'color', value: cur, title: 'Change this color everywhere it is used',
+      onchange: e => app.change(pp => { pp.palette[vs.pen] = e.target.value; }, { rerender: true }) }), uses.length ? ` in ${uses.length} picture${uses.length > 1 ? 's' : ''}` : ' not used yet')
+      : h('span', { class: 'hint' }, 'See-through: what is behind the sprite shows.'),
+    h('div', { class: 'grow' }),
+    h('button', { class: 'small', disabled: !free, onclick: () => { app.change(pp => { pp.palette[free] = cur || '#808080'; }); pickPen(free); } }, '+ Add color'),
+    cur && !'Xo'.includes(vs.pen) ? h('button', { class: 'small', onclick: () => {
+      if (uses.length) return toast(`Still used in ${uses.slice(0, 4).join(', ')}${uses.length > 4 ? '…' : ''}`, 'error', 5000);
+      app.change(pp => { delete pp.palette[vs.pen]; }); pickPen('X');
+    } }, 'Remove color') : null));
 }
 
 function engineArt(app, main) {

@@ -2,6 +2,7 @@
 import { h, section, textField } from '../ui.js';
 import { ENGINE_TEXTS, BATTLE_MENU } from '../../core/defs.js';
 import { textProblems } from '../../core/art.js';
+import { isColor } from '../../core/color.js';
 
 const GROUPS = [
   ['Title screen', k => k.startsWith('txt_title') || k === 'txt_bells' || k === 'txt_gems'],
@@ -59,11 +60,11 @@ export function render(app, main) {
   }
   const g = GROUPS.find(x => x[0] === filter);
   if (filter.startsWith('Battle') && p.game.combat !== 'turn') main.append(h('p', { class: 'hint' }, 'These are only used when the game has turn-based combat (Game → Combat style).'));
-  for (const t of ENGINE_TEXTS.filter(t => g[1](t.key))) {
+  for (const t of ENGINE_TEXTS.filter(t => g[1](t.key) && !(isColor(p) && ['txt_lowram', 'txt_unarc'].includes(t.key)))) {
     const one = (t.lines || 7) <= 2;
     main.append(h('div', { class: 'card inner' }, textField({
       value: p.texts[t.key] ?? t.def ?? '', label: t.label, maxw: t.w || 23, lines: t.lines || 7, preview: !one,
-      hint: t.key === 'txt_bells' ? '(the number of prizes is drawn at the 8th character; "/N" is kept equal to the number of stages)' : '',
+      hint: t.key === 'txt_title2' && p.titlePicture && isColor(p) ? '(not shown: the game has its own title picture)' : t.key === 'txt_bells' ? '(the number of prizes is drawn at the 8th character; "/N" is kept equal to the number of stages)' : '',
       onChange: v => app.change(pp => { pp.texts[t.key] = v; }) })));
   }
   if (filter.startsWith('Battle')) {

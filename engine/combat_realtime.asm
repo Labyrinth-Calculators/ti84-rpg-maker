@@ -4,10 +4,14 @@
 ;    he_one   ix = an enemy or the boss struck by boxa for (hitdmg)
 ;             damage, coming from (hit_dir)
 ;    ai_boss  ix = the boss, once a frame
+;  The color engine keeps the part under IF COMBAT_RES in memory and the
+;  part under IF COMBAT_OVL (at most 520 bytes) in an overlay; the
+;  monochrome engine takes both.
 ;  Shared helpers it uses: ent_kill, ent_touch, ent_step, spawn, rand,
 ;  dir_to_player, aim8, spawn_shot ... (see engine.asm)
 ; =====================================================================
 
+            IF COMBAT_RES
 he_one:     ld a,(ix+0)
             cp E_BOSS
             jr z,he_boss
@@ -36,7 +40,7 @@ he_dmg:     ld a,(hit_dir)
             ld (ix+5),a
             ret
 he_hp0:     jp ent_kill
-he_clank:   ld (ix+6),6             ; blocked: Jenkin is pushed back
+he_clank:   ld (ix+6),6             ; blocked: the player is pushed back
             ld a,(hit_dir)
             xor 1
             ld (pkdir),a
@@ -88,7 +92,10 @@ he_bk:      xor a
             ld (ix+5),a
             jp ent_kill
 
-; ---- the oni lord
+            ENDIF
+
+            IF COMBAT_OVL
+; ---- the boss
 ai_boss:
             ld a,(ix+6)
             or a
@@ -175,7 +182,7 @@ ab_touch:   ld a,(b_hide)
             ret nz
             jp ent_touch
 
-; 0: walk toward Jenkin for (b_cnt) frames
+; 0: walk toward the player for (b_cnt) frames
 bp_stalk:   ld hl,b_cnt
             dec (hl)
             jr nz,bs_1
@@ -310,7 +317,7 @@ bsu_l:      push bc
             ld (b_cnt),a
             jp ab_touch
 
-; 6: leap at Jenkin in a straight line, land stunned
+; 6: leap at the player in a straight line, land stunned
 bp_leap:    ld a,(b_sub)
             or a
             jr nz,bl_go
@@ -341,4 +348,4 @@ bl_land:    ld a,(ix+3)
             ld (b_stun),a
             call boss_next
             jp ab_touch
-
+            ENDIF

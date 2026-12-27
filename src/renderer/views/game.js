@@ -4,6 +4,10 @@ import { RULES, MILESTONE_INFO, LIMITS, nameProblems, varNames, stageVarName } f
 import { addStarterStage } from '../../core/templates.js';
 import { logoBytes } from '../../core/pack.js';
 import { LCD_BG, LCD_FG } from '../ui.js';
+import { isColor, TARGETS, screenColors, titlePicture, pictureFromRgba, hex565, TITLE_W, TITLE_H, colorNotes, noteText } from '../../core/color.js';
+import { SCREEN_COLOR_INFO } from '../../core/colorart.js';
+import { colorCopy } from '../../core/templates.js';
+import { stageArtGroups } from '../../core/pack.js';
 
 function logoPreview(text) {
   const c = document.createElement('canvas');
@@ -18,6 +22,68 @@ function logoPreview(text) {
   return c;
 }
 
+// ---- which calculator, and what only color games have
+function targetCard(app) {
+  const p = app.project, color = isColor(p), t = TARGETS[p.game.target];
+  return section('Calculator',
+    h('p', {}, h('b', {}, t.label), ` ${t.screen}.`),
+    color ? h('p', { class: 'hint' }, 'Color games run only on the TI-84 Plus C Silver Edition, not on the TI-84 Plus CE or the black and white models. The game screen is the same 12 × 7 tiles, with every pixel drawn 3 × 3.')
+      : h('div', { class: 'toolrow' }, h('button', { onclick: () => makeColor(app) }, 'Make a color version…'),
+        h('span', { class: 'hint' }, 'Opens a color copy for the TI-84 Plus C Silver Edition as a new project. This one stays as it is.')));
+}
+async function makeColor(app) {
+  if (!(await app.confirmDiscard())) return;
+  const { project, swapped, own } = colorCopy(app.project);
+  app.load(project, null);
+  app.setDirty(true);
+  const edited = Object.keys(project.engineOverrides || {});
+  await modal('Color version made', h('div', {},
+    h('p', {}, `${swapped} starter picture(s) are now in color. ${own ? `${own} picture(s) you drew are still black and white: paint them under Sprites & Tiles.` : ''}`),
+    edited.length ? h('p', { class: 'err' }, `You changed engine code (${edited.join(', ')}). Drawing code for the black and white screen does not work in color, so check those files.`) : null,
+    h('p', {}, 'Save it under a new name to keep both games.')));
+}
+const canvasOf = (px, s) => {
+  const c = document.createElement('canvas');
+  c.width = TITLE_W * s; c.height = TITLE_H * s; c.className = 'pix lcd';
+  const ctx = c.getContext('2d');
+  px.forEach((r, y) => r.forEach((v, x) => { ctx.fillStyle = v; ctx.fillRect(x * s, y * s, s, s); }));
+  return c;
+};
+function titlePreview(p) {
+  try { const t = titlePicture(p); return canvasOf(t.rows.map(r => r.map(i => hex565(t.colors[i]))), 2); }
+  catch (e) { return h('div', { class: 'err' }, e.message); }
+}
+function colorCard(app) {
+  const p = app.project, sc = screenColors(p);
+  const file = h('input', { type: 'file', accept: 'image/*', style: { display: 'none' } });
+  file.addEventListener('change', async () => {
+    try {
+      const bmp = await createImageBitmap(file.files[0]);
+      const c = document.createElement('canvas'); c.width = TITLE_W; c.height = TITLE_H;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = sc.menu; ctx.fillRect(0, 0, TITLE_W, TITLE_H);
+      const k = Math.max(TITLE_W / bmp.width, TITLE_H / bmp.height), w = bmp.width * k, hh = bmp.height * k;
+      ctx.imageSmoothingEnabled = !(Number.isInteger(1 / k) || Number.isInteger(k));
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(bmp, (TITLE_W - w) / 2, (TITLE_H - hh) / 2, w, hh);
+      const pic = pictureFromRgba(ctx.getImageData(0, 0, TITLE_W, TITLE_H).data);
+      app.change(pp => { pp.titlePicture = pic; }, { rerender: true });
+    } catch (e) { toast('That picture could not be read: ' + e.message, 'error', 6000); }
+  });
+  const colors = h('div', { class: 'grid3' }, Object.entries(SCREEN_COLOR_INFO).map(([k, label]) => field(label,
+    h('input', { type: 'color', value: sc[k], onchange: e => app.change(pp => { pp.colors = { ...pp.colors, [k]: e.target.value }; }, { rerender: true }) }))));
+  const notes = colorNotes(p, stageArtGroups);
+  return [section('Title picture',
+    h('div', { class: 'rowhead' }, titlePreview(p),
+      h('div', {},
+        h('p', { class: 'hint' }, p.titlePicture ? 'Your own picture. The logo and subtitle texts are not drawn on it.' : 'Drawn for you from the logo, the subtitle, the hero and the first boss.'),
+        h('div', { class: 'toolrow' }, h('button', { onclick: () => file.click() }, 'Use my own picture…'), file,
+          p.titlePicture ? h('button', { onclick: () => app.change(pp => { delete pp.titlePicture; }, { rerender: true }) }, 'Back to the automatic one') : null),
+        h('p', { class: 'hint' }, `${TITLE_W} × ${TITLE_H} pixels and 15 colors on the calculator. Other sizes are cropped and scaled, and other colors matched.`)))),
+  section('Screen colors', colors,
+    notes.length ? h('div', { class: 'hint' }, notes.map(n => h('p', {}, noteText(n)))) : null)];
+}
+
 export function render(app, main) {
   const p = app.project, g = p.game;
   main.append(h('h1', {}, 'Game'));
@@ -26,7 +92,7 @@ export function render(app, main) {
   // ---- identity
   const probs = nameProblems(p);
   const names = varNames(p);
-  const logoWrap = h('div', {}, logoPreview(g.logo));
+  const logoWrap = h('div', {}, isColor(p) ? null : logoPreview(g.logo));
   main.append(section('Title and files',
     h('div', { class: 'grid2' },
       field('Game title', h('input', { value: g.title, onchange: e => app.change(pp => { pp.game.title = e.target.value; }, { rerender: true }) }), 'Shown in the editor and in the file comments.'),
@@ -34,8 +100,8 @@ export function render(app, main) {
       field('Title screen logo', h('div', {},
         h('input', { value: g.logo, maxlength: 11, oninput: e => {
           e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9 !.,'\-:/?>]/g, '');
-          logoWrap.innerHTML = ''; logoWrap.append(logoPreview(e.target.value));
-        }, onchange: e => app.change(pp => { pp.game.logo = e.target.value; }) }), logoWrap),
+          if (!isColor(p)) { logoWrap.innerHTML = ''; logoWrap.append(logoPreview(e.target.value)); }
+        }, onchange: e => app.change(pp => { pp.game.logo = e.target.value; }, { rerender: isColor(p) }) }), logoWrap),
       'Big letters on the title screen. About 11 characters fit.'),
       field('Program name', h('input', { value: g.program, maxlength: 8, class: 'mono', oninput: e => { e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''); },
         onchange: e => app.change(pp => { pp.game.program = e.target.value; }, { rerender: true }) }),
@@ -47,6 +113,9 @@ export function render(app, main) {
         `${names.program}.8xp (program), ${names.data}.8xv (art and text), ${stageVarName(p, 1)}${p.stages.length > 1 ? ' … ' + stageVarName(p, p.stages.length) : ''}.8xv (stages), and ${names.save} (the save, made on the calculator).`)),
     ),
     probs.length ? h('div', { class: 'err' }, '⚠ ' + probs.join(' ')) : null));
+
+  main.append(targetCard(app));
+  if (isColor(p)) main.append(...colorCard(app));
 
   // ---- combat
   const cs = g.combat;
@@ -68,7 +137,7 @@ export function render(app, main) {
       onChange: v => app.change(pp => { pp.rules[r.key] = v; }) }), `${r.min} to ${r.max}, default ${r.def}`));
   }
   main.append(section('Rules', rules,
-    h('p', { class: 'hint' }, cs === 'turn' ? 'In turn-based battles: FIGHT deals the sword damage (missing 1 time in 8), THROW deals 1 + thrown weapon level and never misses, foes deal the enemy hit damage and miss 1 time in 4.' : 'The game runs at about 22 frames a second on a TI-84 Plus.')));
+    h('p', { class: 'hint' }, cs === 'turn' ? 'In turn-based battles: FIGHT deals the sword damage (missing 1 time in 8), THROW deals 1 + thrown weapon level and never misses, foes deal the enemy hit damage and miss 1 time in 4.' : `The game runs at about ${isColor(p) ? 21 : 22} frames a second on a ${TARGETS[g.target].short}.`)));
 
   // ---- milestones
   const ms = h('div', { class: 'list' });

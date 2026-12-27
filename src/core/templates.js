@@ -2,6 +2,13 @@
 // RPG maker, see starterart.js) and one small stage that already plays.
 import { RULES, ENGINE_TEXTS, BATTLE_MENU } from './defs.js';
 import { STARTER_TILES, STARTER_SPRITES, STARTER_ENGINE_ART } from './starterart.js';
+import { COLOR_TILES, COLOR_SPRITES, COLOR_ENGINE_ART, DEFAULT_PALETTE, DEFAULT_SCREEN_COLORS } from './colorart.js';
+import { isColor } from './color.js';
+
+// The starter art for a project's calculator.
+export const starterArt = project => isColor(project)
+  ? { tiles: COLOR_TILES, sprites: COLOR_SPRITES, engine: COLOR_ENGINE_ART }
+  : { tiles: STARTER_TILES, sprites: STARTER_SPRITES, engine: STARTER_ENGINE_ART };
 
 export const FORMAT = 1;
 
@@ -80,14 +87,21 @@ export function starterStage(n = 1) {
   };
 }
 
+// The art library (and, for color games, the palette) of a new project.
+function freshArt(target) {
+  const color = target === 'color', art = starterArt({ game: { target } });
+  return {
+    sprites: JSON.parse(JSON.stringify(art.sprites)), tiles: JSON.parse(JSON.stringify(art.tiles)), engineArt: { ...art.engine },
+    ...(color ? { palette: { ...DEFAULT_PALETTE }, colors: { ...DEFAULT_SCREEN_COLORS } } : {}),
+  };
+}
+
 export function blankProject(opts = {}) {
   const p = {
     format: FORMAT,
     game: { title: opts.title || 'My RPG', logo: (opts.logo || 'MY RPG').toUpperCase(), author: opts.author || '',
-      program: opts.program || 'MYRPG', prefix: opts.prefix || 'RPG', combat: opts.combat || 'realtime' },
-    sprites: JSON.parse(JSON.stringify(STARTER_SPRITES)),
-    tiles: JSON.parse(JSON.stringify(STARTER_TILES)),
-    engineArt: { ...STARTER_ENGINE_ART },
+      program: opts.program || 'MYRPG', prefix: opts.prefix || 'RPG', combat: opts.combat || 'realtime', target: opts.target || 'mono' },
+    ...freshArt(opts.target),
     texts: { ...GENERIC_TEXTS },
     milestones: JSON.parse(JSON.stringify(DEFAULT_MILESTONES)),
     rules: defaultRules(),
@@ -102,7 +116,11 @@ export function blankProject(opts = {}) {
 // Fill in anything an older or hand-made project file lacks.
 export function normalizeProject(p) {
   p.format = p.format || FORMAT;
-  p.game = { combat: 'realtime', logo: 'RPG', title: 'RPG', author: '', ...p.game };
+  p.game = { combat: 'realtime', target: 'mono', logo: 'RPG', title: 'RPG', author: '', ...p.game };
+  if (isColor(p)) {
+    p.palette = { X: DEFAULT_PALETTE.X, o: DEFAULT_PALETTE.o, ...(p.palette || DEFAULT_PALETTE) };
+    p.colors = { ...DEFAULT_SCREEN_COLORS, ...(p.colors || {}) };
+  }
   p.sprites = p.sprites || {};
   p.tiles = p.tiles || {};
   p.engineArt = p.engineArt || {};
@@ -122,10 +140,11 @@ export function normalizeProject(p) {
 // Add a starter stage to any project, bringing along the starter art it
 // uses when the project does not have pictures by those names.
 export function addStarterStage(p) {
-  const st = starterStage(p.stages.length + 1);
-  for (const t of st.tiles) if (!p.tiles[t.art]) p.tiles[t.art] = [...STARTER_TILES[t.art]];
+  const st = starterStage(p.stages.length + 1), art = starterArt(p);
+  if (isColor(p)) for (const [k, v] of Object.entries(DEFAULT_PALETTE)) if (!p.palette[k]) p.palette[k] = v;
+  for (const t of st.tiles) if (!p.tiles[t.art]) p.tiles[t.art] = [...art.tiles[t.art]];
   const names = [...st.enemies.flatMap(e => e.art), ...st.boss.art, ...st.talkers.map(t => t.art)];
-  for (const n of names) if (!p.sprites[n]) p.sprites[n] = JSON.parse(JSON.stringify(STARTER_SPRITES[n]));
+  for (const n of names) if (!p.sprites[n]) p.sprites[n] = JSON.parse(JSON.stringify(art.sprites[n]));
   p.stages.push(st);
   return st;
 }
@@ -135,4 +154,24 @@ export function defaultEnemyArt(p) {
   if (p.sprites.slime0 && p.sprites.slime1) return ['slime0', 'slime1'];
   const small = Object.keys(p.sprites).filter(k => p.sprites[k].size === 8);
   return [small[0], small[1] || small[0]];
+}
+
+// A color copy of a black and white game. Pictures that are still the
+// starter art become the color ones; the maker's own stay black and white
+// until they are painted.
+export function colorCopy(project) {
+  const p = JSON.parse(JSON.stringify(project));
+  p.game.target = 'color';
+  p.palette = { ...DEFAULT_PALETTE };
+  p.colors = { ...DEFAULT_SCREEN_COLORS };
+  let swapped = 0, own = 0;
+  for (const [k, rows] of Object.entries(p.tiles)) {
+    if (COLOR_TILES[k] && STARTER_TILES[k] && rows.join() === STARTER_TILES[k].join()) { p.tiles[k] = [...COLOR_TILES[k]]; swapped++; }
+    else { p.tiles[k] = rows.map(r => r.replace(/\./g, 'o')); own++; }
+  }
+  for (const [k, s] of Object.entries(p.sprites)) {
+    if (COLOR_SPRITES[k] && STARTER_SPRITES[k] && s.rows.join() === STARTER_SPRITES[k].rows.join()) { p.sprites[k] = JSON.parse(JSON.stringify(COLOR_SPRITES[k])); swapped++; }
+    else own++;
+  }
+  return { project: normalizeProject(p), swapped, own };
 }

@@ -1,11 +1,12 @@
 // config.inc and names.inc: the equates and names that tune the engine
 // for one game.
 import { RULES, varNames } from './defs.js';
+import { isColor, screenColors, rgb565 } from './color.js';
 
 export const COMBAT_STYLES = { realtime: 'combat_realtime.asm', turn: 'combat_turn.asm' };
 
 export function engineFeatures(project) {
-  return { combat: project.game.combat || 'realtime' };
+  return { combat: project.game.combat || 'realtime', color: isColor(project) };
 }
 
 export function ruleValue(project, r) {
@@ -24,6 +25,15 @@ export function genConfigInc(project, feat) {
   const names = varNames(project);
   L.push(`STAGE_CH    equ ${1 + names.stage.length}`);
   L.push(`COMBAT_TURN equ ${feat.combat === 'turn' ? 1 : 0}`);
+  // the monochrome engine has the whole combat module in one place; the
+  // color engine keeps one part of it in an overlay
+  L.push(`COLOR       equ ${feat.color ? 1 : 0}`, 'COMBAT_RES  equ 1', `COMBAT_OVL  equ ${feat.color ? 0 : 1}`);
+  if (feat.color) {
+    const c = screenColors(project);
+    for (const k of ['back', 'panel', 'line', 'head', 'text', 'room', 'mark', 'menu'])
+      L.push(`${('C_' + k.toUpperCase()).padEnd(11)} equ $${rgb565(c[k]).toString(16).toUpperCase().padStart(4, '0')}`);
+    L.push(`MAXSTAGE_C  equ ${feat.maxStage || 4096}`, `DATA_ID     equ ${feat.dataId || 0}`);
+  }
   return L.join('\n') + '\n';
 }
 

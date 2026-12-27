@@ -15,6 +15,7 @@ unzips to) to keep working on it. Everything is here:
   calculator/    the files to send to the calculator (as last exported)
 
 To play on a calculator, send everything in calculator/ with TI Connect CE
+(a color game needs a TI-84 Plus C Silver Edition, any other a TI-84 Plus)
 and run Asm(prgmNAME) from the catalog.
 `;
 

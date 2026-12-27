@@ -1,7 +1,8 @@
 # TI-84 RPG Maker
 
 A Windows app for making action RPGs that run on a real **TI-84 Plus** or
-**TI-84 Plus Silver Edition** (monochrome screen). You draw the tiles and
+**TI-84 Plus Silver Edition** (monochrome screen), or in color on a
+**TI-84 Plus C Silver Edition**. You draw the tiles and
 sprites, paint the maps, write the dialogue, pick real-time or turn-based
 combat, and press **Export**. The app hands you calculator files you send
 with TI Connect: one program and a few AppVars, laid out exactly like the
@@ -28,7 +29,7 @@ game is the same in both.
 
 1. [Getting started](#getting-started)
 2. [Making a game (beginner guide)](#making-a-game-beginner-guide)
-3. [Advanced mode](#advanced-mode)
+3. [Color games](#color-games-ti-84-plus-c) and [Advanced mode](#advanced-mode)
 4. [Putting the game on a calculator](#putting-the-game-on-a-calculator)
 5. [Saving, sharing and importing](#saving-sharing-and-importing)
 6. [For developers: the engine](#for-developers-the-engine)
@@ -68,7 +69,8 @@ To build it yourself, see [Building the app from source](#building-the-app-from-
 
 1. **File → New Game…** Give it a title, a program name (up to 8 letters,
    this is what shows in the calculator's `PRGM` menu) and a short file
-   prefix (up to 4 letters, used for the AppVars). Pick **Real-time** or
+   prefix (up to 4 letters, used for the AppVars). Pick the calculator (black
+   and white, or color) and **Real-time** or
    **Turn-based** combat. Every new game starts as a small starter game
    with one playable stage. It comes with its own art
    set, drawn for this app: a knight, slimes, bats, skeletons, goblins,
@@ -204,6 +206,35 @@ For developers: the engine source files, generated include files, an
 
 ---
 
+## Color games (TI-84 Plus C)
+
+Pick **TI-84 Plus C Silver Edition (color)** in **New Game**, or open a black
+and white game and press **Game → Make a color version…**. That opens a copy:
+starter art you did not change becomes color art, and what you drew yourself
+stays black and white until you paint it.
+
+> Color games run **only** on the TI-84 Plus C Silver Edition, not on the
+> TI-84 Plus CE. The color engine has been tested in the built-in emulator,
+> but **not yet on a real calculator**. Back up the calculator first.
+
+Everything works as in a black and white game, plus:
+
+* **Sprites & Tiles** paints with a palette. Pick a color, change it (it
+  changes everywhere it is used), add one or remove an unused one, up to 62.
+  Right-click picks a color up from a tile, or erases a sprite's pixel;
+  Alt-click picks up a color from any picture.
+* The calculator shows 16 colors at a time for a stage's tiles, 15 for its
+  enemies, boss and characters, and 15 for the player and items. If a group
+  uses more, the closest colors are merged when the game is built, and the
+  editor says so.
+* **Game** has the colors of message boxes, text and the map, and the
+  **title picture**: drawn for you from the logo, the hero and the first
+  boss, or any picture file (it becomes 160 × 72 pixels and 15 colors).
+* The screen is still 12 × 7 tiles. Each pixel is a 3 × 3 block on the
+  320 × 240 screen.
+
+---
+
 ## Advanced mode
 
 Advanced mode shows the same game as an engine-style editor:
@@ -224,7 +255,8 @@ every stage, and an error opens the file at its line.
 
 **Debugger**: click the line number next to a label in Script (or type a
 label in the Debugger panel) to set a breakpoint. When the game in **Play**
-reaches it, it pauses. Then **Step** (F10) runs one instruction, **Run 1/30 s**
+reaches it, it pauses. (In color games, labels inside an overlay cannot be
+breakpoints.) Then **Step** (F10) runs one instruction, **Run 1/30 s**
 runs a moment of the game, and **Pause / Continue** (F8) does what it says.
 The panel shows the Z80 registers and flags, the engine's variables (player
 position and hearts, gems, keys, the room…) and a memory view at any label
@@ -318,6 +350,30 @@ to the built-in file. **+ New file** adds a file of your own.
    fits.
 4. Each stage is packed into its own AppVar.
 
+### The color engine
+
+Color games are built from `color.asm`. It shares the game rules with
+`engine.asm` (`vars`, `flow`, `game`, `status`, `map`, `keys`, `rand` and the
+combat modules) and has its own drawing, files and OS addresses.
+
+Programs load at `$A60B` on the TI-84 Plus C, so only 6645 bytes of code fit
+below `$C000`. The rest waits in the DATA AppVar:
+
+* The **drawing code** (`DRAWCODE` to `draw_end`, at most 768 bytes) is copied
+  to `plotSScreen` at start.
+* **Overlays** (at most 531 bytes each) are copied to `statVars` when they are
+  needed: title, status, map, pause, stage loading and combat. The list is at
+  the top of `color.asm` (`; OVERLAY n file`); add your own at the end. An
+  overlay starts with `include "color_main.inc"` and `org OVL`, and can use
+  every label of `color.asm`.
+* A combat module is assembled twice: `IF COMBAT_RES` marks the part that
+  stays in memory, `IF COMBAT_OVL` the part in the combat overlay. `IF COLOR`
+  marks code that draws in color.
+
+`config.inc` also holds the screen colors (`C_BACK`, `C_PANEL` …) and
+`DATA_ID`, which the program compares with the DATA file so that files of two
+different builds are not mixed.
+
 ### Writing your own combat system
 
 The core engine (movement, maps, items, saving, drawing) stays the same; the
@@ -348,8 +404,7 @@ A module must provide:
 Helpers from the engine you can call: `ent_kill`, `ent_touch`, `ent_step`,
 `spawn`, `spawn_shot`, `rand`, `dir_to_player`, `aim8`, `hurt_player`,
 `msg_screen`, `draw_numa` and the drawing routines. `mod_ram` gives a module
-32 bytes of RAM of its own. The engine's other variables are listed under
-`; ---- RAM layout` in `engine.asm`.
+32 bytes of RAM of its own. The engine's other variables are listed in `vars.asm`.
 
 To add your own: **Advanced → New file**, copy one of the modules into it,
 change it, then change the `IF` above to include your file.
@@ -384,6 +439,23 @@ At most 3072 bytes.
 | Stage texts (4) | variable |
 | Characters: count, then per character 16 bytes of sprite, page count and `$FF`-ended pages | variable |
 
+Color stages start with `C` instead of `O` and may have 4096 bytes. Their art
+is 4 bits a pixel: the tile art section holds two palettes of 16 colors
+(tiles, then sprites; RRRRRGGGGGGBBBBB, low byte first) and 16 tiles × 32
+bytes, enemy pictures and boss pictures take 256 bytes each, and a
+character's sprite 32 bytes. Color 0 of a sprite is see-through.
+
+### Color DATA AppVar (`<prefix>DATA`)
+
+| Part | Size |
+|---|---|
+| Build number, 2 unused bytes | 4 |
+| Drawing code | 768 |
+| Overlays | 531 each |
+| Player and item art (33 × 32 bytes), its palette, the font (46 × 5) | 1318 |
+| Texts, then the upgrades: count, (gems, reward, text offset) each, messages | variable |
+| Title: 16 colors, then 160 × 120 pixels as (run length − 1) × 16 + color | variable |
+
 ### Text
 
 Each character is an index into the engine's font; `$FE` is a new line and
@@ -399,7 +471,8 @@ Each character is an index into the engine's font; `$FE` is a new line and
 `project.json` (and `.t84rpg`) holds `game` (title, names, combat, story),
 `rules`, `milestones`, `sprites` and `tiles` (the art library), `engineArt`, `texts`,
 `stages` (map, tiles with properties, things, enemies, boss, characters,
-texts) and `engineOverrides` (only the engine files you changed or added).
+texts), for color games `palette` (a letter for each color), `colors` and
+`titlePicture`, and `engineOverrides` (only the engine files you changed or added).
 Save a new game and look at the file for a complete example.
 
 ---
@@ -437,9 +510,10 @@ the repository's own `GITHUB_TOKEN`.
 ### Layout
 
 ```
-engine/            Z80 engine: engine.asm and the two combat modules
+engine/            Z80 engine: engine.asm (black and white), color.asm and its
+                   overlays (color), the files both share and the combat modules
 src/core/          pure JS: art, starter art, packing, build, project zip, import
-src/emu/           the TI-84 emulator (Z80 core + OS call emulation)
+src/emu/           the TI-84 emulator and TI-84 Plus C emulators (Z80 core + OS call emulation)
 src/main/          Electron main process (window, menus, files)
 src/renderer/      the editor UI (plain JS modules, bundled by esbuild)
 src/renderer/pro/  Advanced mode: docks, inspector, script editor, debugger
@@ -458,14 +532,17 @@ tools/             build, tests and the importer for Oni-structure source
 * a project survives a zip round trip,
 * importing the nine-stage game's calculator files gives back its maps and
   tile pictures,
-* a 12-stage game builds and loads.
+* a 12-stage game builds and loads,
+* all of this works for color games too, along with their screens, saving,
+  and turning a black and white game into a color one.
 
 ### The emulator
 
 `src/emu/calc.js` runs the Z80 at 6 MHz with the TI-84's LCD, keypad and
 Flash archive. It does not use a TI ROM: the OS calls the engine uses
 (`ChkFindSym`, `CreateAppVar`, `DelVarArc`, `MemChk`, `InsertMem`, `PutS` …)
-are emulated in JavaScript. That makes it fast and legal to ship, but a game
+are emulated in JavaScript. For color games it runs at 15 MHz with the color
+LCD (ILI9335), 256 Flash pages and the crystal timer of the TI-84 Plus C. That makes it fast and legal to ship, but a game
 that calls other OS routines will stop with a message in the emulator. Test
 on a real calculator (or a ROM-based emulator such as jsTIfied or Wabbitemu)
 before you release.
@@ -477,6 +554,8 @@ before you release.
 * Program part ≤ 8100 bytes, code must end below `$C000`.
 * Stage AppVar ≤ 3072 bytes, 15 tiles per stage, 7 things per screen,
   32 screens per stage, 35 stages.
+* Color games: 6645 bytes of code, stages ≤ 4096 bytes. Not yet tested on a
+  real TI-84 Plus C.
 * Program name ≤ 8 letters, prefix ≤ 4 letters.
 * The emulator only knows the OS calls listed above (no TI ROM).
 * Import from calculator files cannot recover custom program code.
@@ -490,7 +569,9 @@ before you release.
 
 * *Blade of the Nine Oni* and its engine, by Andrew, are the base of the
   engine. The game itself is not included in the app.
-* The starter art (`src/core/starterart.js`) was drawn for this app and is
+* The color engine is based on the engine of its color version for the
+  TI-84 Plus C. None of that game's art, maps, story or title is used.
+* The starter art (`src/core/starterart.js`, `src/core/colorart.js`) was drawn for this app and is
   not taken from *Blade of the Nine Oni*.
 * [pasmo](https://pasmo.speccy.org/) by Julián Albo, GPL v3
   (`vendor/pasmo/COPYING`); here built to WebAssembly with Emscripten.
