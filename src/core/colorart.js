@@ -167,7 +167,7 @@ export const COLOR_SPRITES = {
   vessel: S('.jj.jj.. jkkjjjj. jkojjjj. jjpppjj. .jjpjj.. ..jjj... ...j.... ........'),
   crystal: S('...o.... ..oo.... .oogo... .ooggf.. .oggff.. ..ggf... ...f.... ........'),
   hud_heart: S('.jj.jj.. jkkjjjj. jkjjjjj. .jjjjj.. ..jjj... ...j.... ........ ........'),
-  hud_nothing: S('.22.22.. 2..2..2. 2.....2. .2...2.. ..2.2... ...2.... ........ ........'),
+  hud_nothing: S('.22.22.. 2ee2ee2. 2eeeee2. .2eee2.. ..2e2... ...2.... ........ ........'),
   shot0: S('........ ..nnn... .noopn.. .noopn.. .nppnn.. ..nnn... ........ ........'),
   shot1: S('........ ..j.j... .joopj.. ..oop... .jppnj.. ..j.j... ........ ........'),
   boulder0: S('..3332.. .344322. 34433222 34332222 33322222 23222222 .222222. ..2222..'),
